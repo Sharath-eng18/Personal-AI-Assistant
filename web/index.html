@@ -98,7 +98,58 @@
     .header-actions {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .provider-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--panel-border);
+      background: rgba(15, 27, 49, 0.85);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .provider-badge.groq {
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+      background: rgba(14, 116, 144, 0.18);
+    }
+
+    .provider-badge.ollama {
+      border-color: rgba(245, 158, 11, 0.45);
+      color: #fcd34d;
+      background: rgba(180, 83, 9, 0.18);
+    }
+
+    .llm-mode-select {
+      padding: 5px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      border: 1px solid var(--panel-border);
+      background: rgba(15, 27, 49, 0.85);
+      color: var(--text);
+      font-family: inherit;
+      cursor: pointer;
+      outline: none;
+    }
+
+    .llm-mode-select:hover:not(:disabled),
+    .llm-mode-select:focus:not(:disabled) {
+      border-color: var(--accent);
+    }
+
+    .llm-mode-select:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
     }
 
     .clear-btn {
@@ -355,6 +406,12 @@
         <h1>Jarvis Local</h1>
       </div>
       <div class="header-actions">
+        <div id="providerBadge" class="provider-badge" title="Active LLM provider">LLM: --</div>
+        <select id="llmModeSelect" class="llm-mode-select" aria-label="LLM Mode" disabled>
+          <option value="hybrid">Hybrid</option>
+          <option value="cloud">Cloud (Groq)</option>
+          <option value="local">Local (Ollama)</option>
+        </select>
         <button id="clearBtn" class="clear-btn" type="button">Clear Chat</button>
         <div id="statusPill" class="status-pill">Connecting...</div>
       </div>
@@ -392,6 +449,8 @@
 
   <script>
     const logEl = document.getElementById("log");
+    const providerBadge = document.getElementById("providerBadge");
+    const llmModeSelect = document.getElementById("llmModeSelect");
     const clearBtn = document.getElementById("clearBtn");
     const statusPill = document.getElementById("statusPill");
     const coreRing = document.getElementById("coreRing");
@@ -575,6 +634,36 @@
       playNextAudio();
     }
 
+    function updateProviderBadge(provider, info = null) {
+      const normalized = (provider || "").toLowerCase();
+      providerBadge.className = "provider-badge";
+      if (normalized === "groq") {
+        providerBadge.classList.add("groq");
+        providerBadge.textContent = "Cloud: Groq";
+      } else if (normalized === "ollama") {
+        providerBadge.classList.add("ollama");
+        providerBadge.textContent = "Local: Ollama";
+      } else {
+        providerBadge.textContent = "LLM: --";
+      }
+
+      if (info && typeof info === "object") {
+        if (info.mode && ["hybrid", "cloud", "local"].includes(info.mode)) {
+          llmModeSelect.value = info.mode;
+        }
+        const model =
+          normalized === "groq"
+            ? info.cloud_model || ""
+            : normalized === "ollama"
+              ? info.local_model || ""
+              : "";
+        const keyNote = info.cloud_configured ? "Groq key set" : "No Groq key";
+        providerBadge.title = model
+          ? `${model} (${info.mode || "hybrid"}, ${keyNote})`
+          : `Mode: ${info.mode || "hybrid"} (${keyNote})`;
+      }
+    }
+
     function connectWebSocket() {
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
@@ -584,6 +673,7 @@
         pttBtn.disabled = false;
         wakeBtn.disabled = false;
         sendBtn.disabled = false;
+        llmModeSelect.disabled = false;
         updateWakeButton(false);
         setStatus("idle");
       });
@@ -596,7 +686,12 @@
 
         try {
           const msg = JSON.parse(event.data);
-          if (msg.type === "status") {
+          if (msg.type === "llm_status") {
+            updateProviderBadge(msg.provider, msg);
+          } else if (msg.type === "status") {
+            if (msg.provider) {
+              updateProviderBadge(msg.provider);
+            }
             const nextState = msg.state || msg.value;
             if (nextState === "thinking" || nextState === "speaking") {
               isGenerating = true;
@@ -627,6 +722,9 @@
             logEl.scrollTop = logEl.scrollHeight;
           } else if (msg.type === "transcript_end") {
             isGenerating = false;
+            if (msg.provider) {
+              updateProviderBadge(msg.provider);
+            }
             if (activeJarvisBody) {
               if (msg.interrupted) {
                 const base = activeJarvisBody.textContent.trim();
@@ -658,6 +756,7 @@
         wakeBtn.disabled = true;
         stopBtn.disabled = true;
         sendBtn.disabled = true;
+        llmModeSelect.disabled = true;
         isGenerating = false;
         activeJarvisBody = null;
         updateWakeButton(false);
@@ -741,6 +840,11 @@
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       const nextState = !wakeWordEnabled;
       ws.send(JSON.stringify({ type: "wake_word", enabled: nextState }));
+    });
+
+    llmModeSelect.addEventListener("change", () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({ type: "set_llm_mode", mode: llmModeSelect.value }));
     });
 
     stopBtn.addEventListener("click", () => {

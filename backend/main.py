@@ -18,7 +18,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
-from backend.agent import ApprovalHandler, ask_jarvis_stream
+from backend.agent import ApprovalHandler, ask_jarvis_stream, llm_router
 from backend.barge_in import BargeInMonitor
 from backend.browser import browser_manager
 from backend.memory import clear_messages, get_recent_messages, init_db
@@ -78,6 +78,12 @@ async def health_check() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/llm/status")
+async def get_llm_status() -> dict[str, Any]:
+    """Return active LLM router mode, provider, and model configuration."""
+    return llm_router.get_status()
+
+
 @app.get("/history")
 async def get_history(limit: int = 50) -> dict[str, list[dict[str, str]]]:
     """Return recent persisted conversation messages in chronological order."""
@@ -91,12 +97,25 @@ async def delete_history() -> dict[str, str]:
     return {"status": "cleared"}
 
 
+def _llm_status_payload(provider: str | None = None) -> dict[str, Any]:
+    status = llm_router.get_status()
+    if provider is not None:
+        status["provider"] = provider
+    return {"type": "llm_status", **status}
+
+
 async def _send_status(
     websocket: WebSocket,
     value: str,
     state: str | None = None,
+    provider: str | None = None,
 ) -> None:
-    payload: dict[str, str] = {"type": "status", "value": value}
+    payload: dict[str, Any] = {
+        "type": "status",
+        "value": value,
+        "provider": provider or llm_router.active_provider,
+        "llm_mode": llm_router.mode,
+    }
     if state is not None:
         payload["state"] = state
     await websocket.send_json(payload)
@@ -124,11 +143,20 @@ async def _handle_jarvis_reply(
     sentence_queue: asyncio.Queue[str | None] = asyncio.Queue()
     total_pcm_bytes = 0
     speaking_sent = False
+    used_provider: str | None = None
 
     if playback_done_event is not None:
         playback_done_event.clear()
 
     await websocket.send_json({"type": "transcript_start", "role": "jarvis"})
+
+    def _on_provider(provider: str) -> None:
+        nonlocal used_provider
+        used_provider = provider
+        asyncio.run_coroutine_threadsafe(
+            websocket.send_json(_llm_status_payload(provider=provider)),
+            loop,
+        )
 
     def _on_token(token: str) -> None:
         if cancel_event.is_set():
@@ -174,6 +202,7 @@ async def _handle_jarvis_reply(
                 on_token=_on_token,
                 on_sentence=_on_sentence,
                 cancel_event=cancel_event,
+                on_provider=_on_provider,
             )
     finally:
         sentence_queue.put_nowait(None)
@@ -183,22 +212,24 @@ async def _handle_jarvis_reply(
         await tts_task
 
     interrupted = cancel_event.is_set()
+    final_provider = used_provider or llm_router.active_provider
     await websocket.send_json(
         {
             "type": "transcript_end",
             "role": "jarvis",
             "text": reply,
             "interrupted": interrupted,
+            "provider": final_provider,
         }
     )
 
     if interrupted:
         await websocket.send_json({"type": "interrupt"})
-        await _send_status(websocket, "idle", state="interrupted")
+        await _send_status(websocket, "idle", state="interrupted", provider=final_provider)
         return True
 
     audio_seconds = total_pcm_bytes / (TTS_SAMPLE_RATE * 2)
-    await _send_status(websocket, "idle", state="idle")
+    await _send_status(websocket, "idle", state="idle", provider=final_provider)
 
     if wait_for_playback and playback_done_event is not None and audio_seconds > 0:
         try:
@@ -460,6 +491,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             wake_task = None
 
     await _send_status(websocket, "idle", state="idle")
+    await websocket.send_json(_llm_status_payload())
 
     try:
         while True:
@@ -495,6 +527,24 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
                 if msg_type == "playback_done":
                     playback_done_event.set()
+                    continue
+
+                if msg_type == "set_llm_mode":
+                    requested_mode = str(payload.get("mode", "")).strip().lower()
+                    if requested_mode == "cloud" and llm_router.cloud_client is None:
+                        await websocket.send_json(
+                            {
+                                "type": "error",
+                                "text": "Cannot switch to Cloud mode: GROQ_API_KEY is not configured in .env.",
+                            }
+                        )
+                        await websocket.send_json(_llm_status_payload())
+                        continue
+                    try:
+                        llm_router.set_mode(requested_mode)
+                    except ValueError as exc:
+                        await websocket.send_json({"type": "error", "text": str(exc)})
+                    await websocket.send_json(_llm_status_payload())
                     continue
 
                 if msg_type == "wake_word":

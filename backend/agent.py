@@ -1,18 +1,19 @@
-"""Local CLI text brain and streaming tool-calling loop for Jarvis powered by Ollama."""
+"""Local CLI text brain and hybrid streaming tool-calling loop for Jarvis."""
 
+import inspect
+import json
 from pathlib import Path
 import re
 import sys
 import threading
-from typing import Any, Callable
-
-import ollama
+from typing import Any, Callable, Union, get_args, get_origin
 
 # Ensure `python backend/agent.py` resolves `backend.*` imports from jarvis-local/
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
+from backend.llm_router import HybridLLMRouter
 from backend.memory import (
     get_all_facts,
     get_recent_messages,
@@ -38,8 +39,10 @@ from backend.tools import (
 )
 
 ApprovalHandler = Callable[[str, dict[str, Any]], bool]
+ProviderHandler = Callable[[str], None]
 
-MODEL = "qwen3:1.7b"  # Use "qwen3:8b" or "llama3.1:8b" on higher-RAM machines
+llm_router = HybridLLMRouter()
+MODEL = llm_router.describe_active_model()
 MAX_ITERATIONS = 5
 HISTORY_LIMIT = 12
 
@@ -63,10 +66,10 @@ _ABBREVIATIONS = frozenset(
 )
 _LIST_NUMBER_RE = re.compile(r"^\d+\.$")
 _MULTI_DOT_ABBR_RE = re.compile(r"^(?:[a-zA-Z]\.){2,}$")
+_DOC_ARG_RE = re.compile(r"^\s*(\w+)\s*:\s*(.+)$")
 
 BASE_SYSTEM_PROMPT = (
-    "/no_think "
-    "You are Jarvis, a concise, helpful, offline local AI assistant. "
+    "You are Jarvis, a concise, helpful, local AI assistant. "
     "Reply in plain spoken English. Do not use Markdown formatting, asterisks, bullet symbols, or emojis. "
     "Use the provided tools whenever you need the current time, system CPU/RAM "
     "stats, workspace file listings, to remember, forget, or list user facts, "
@@ -75,6 +78,18 @@ BASE_SYSTEM_PROMPT = (
     "When asked to play a song, music, or video on Spotify or YouTube, always call "
     "play_on_spotify or play_on_youtube directly and never tell the user to search "
     "or play it manually. Answer clearly and accurately based on tool outputs."
+)
+
+_POST_TOOL_SYSTEM_INSTRUCTION = (
+    "The requested tool has already finished executing and its result is provided above. "
+    "The tool is done; do not call any tools or output any tool call. "
+    "Reply in plain text (plain spoken English) based on the tool result."
+)
+
+_NO_TOOLS_SYSTEM_INSTRUCTION = (
+    "No tools are available for this turn. "
+    "Do not call any tools or output any tool call. "
+    "Reply directly in plain text (plain spoken English)."
 )
 
 _TOOL_ROUTES: tuple[tuple[tuple[str, ...], tuple[Callable[..., str], ...]], ...] = (
@@ -137,6 +152,103 @@ _TOOL_ROUTES: tuple[tuple[tuple[str, ...], tuple[Callable[..., str], ...]], ...]
 )
 
 init_db()
+
+
+def _python_type_to_json_type(annotation: Any) -> str:
+    if annotation is inspect.Parameter.empty or annotation is str:
+        return "string"
+    if annotation is int:
+        return "integer"
+    if annotation is float:
+        return "number"
+    if annotation is bool:
+        return "boolean"
+
+    origin = get_origin(annotation)
+    if origin in (list, tuple, set):
+        return "array"
+    if origin is dict:
+        return "object"
+    if origin is Union:
+        non_none = [arg for arg in get_args(annotation) if arg is not type(None)]
+        if len(non_none) == 1:
+            return _python_type_to_json_type(non_none[0])
+
+    return "string"
+
+
+def _parse_docstring(doc: str) -> tuple[str, dict[str, str]]:
+    """Extract summary description and Args parameter descriptions from a docstring."""
+    if not doc:
+        return "", {}
+
+    lines = doc.strip().splitlines()
+    summary_lines: list[str] = []
+    arg_descs: dict[str, str] = {}
+    in_args = False
+    current_arg: str | None = None
+
+    for line in lines:
+        stripped = line.strip()
+        if not in_args:
+            if stripped == "Args:":
+                in_args = True
+                continue
+            if stripped:
+                summary_lines.append(stripped)
+            elif summary_lines:
+                break
+        else:
+            if not stripped:
+                current_arg = None
+                continue
+            match = _DOC_ARG_RE.match(stripped)
+            if match:
+                current_arg = match.group(1)
+                arg_descs[current_arg] = match.group(2).strip()
+            elif current_arg:
+                arg_descs[current_arg] += " " + stripped
+
+    return " ".join(summary_lines), arg_descs
+
+
+def callable_to_openai_tool(fn: Callable[..., Any]) -> dict[str, Any]:
+    """Convert a typed Python tool function into an OpenAI-compatible tool schema."""
+    sig = inspect.signature(fn)
+    summary, arg_descs = _parse_docstring(inspect.getdoc(fn) or "")
+    properties: dict[str, Any] = {}
+    required: list[str] = []
+
+    for param_name, param in sig.parameters.items():
+        prop: dict[str, Any] = {
+            "type": _python_type_to_json_type(param.annotation),
+        }
+        if param_name in arg_descs:
+            prop["description"] = arg_descs[param_name]
+        properties[param_name] = prop
+        if param.default is inspect.Parameter.empty:
+            required.append(param_name)
+
+    parameters: dict[str, Any] = {
+        "type": "object",
+        "properties": properties,
+    }
+    if required:
+        parameters["required"] = required
+
+    return {
+        "type": "function",
+        "function": {
+            "name": fn.__name__,
+            "description": summary or fn.__name__,
+            "parameters": parameters,
+        },
+    }
+
+
+_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
+    name: callable_to_openai_tool(fn) for name, fn in AVAILABLE_TOOLS.items()
+}
 
 
 class SentenceSplitter:
@@ -261,84 +373,188 @@ def _save_interrupted_turn(user_input: str, partial_reply: str) -> str:
     return cleaned_partial
 
 
+def _parse_tool_arguments(raw_args: Any) -> tuple[dict[str, Any] | None, str | None]:
+    if isinstance(raw_args, dict):
+        return raw_args, None
+    if raw_args is None or str(raw_args).strip() == "":
+        return {}, None
+    try:
+        parsed = json.loads(raw_args)
+    except (TypeError, json.JSONDecodeError) as exc:
+        return None, f"Error parsing tool arguments: {exc}"
+    if not isinstance(parsed, dict):
+        return None, "Error: Tool arguments must be a JSON object."
+    return parsed, None
+
+
+def _strip_tool_history(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Remove role='tool' entries and strip tool_calls fields for non-tool turns."""
+    cleaned: list[dict[str, Any]] = []
+    for msg in messages:
+        if msg.get("role") == "tool":
+            continue
+        if "tool_calls" in msg:
+            content = msg.get("content")
+            if not str(content or "").strip():
+                continue
+            cleaned.append({k: v for k, v in msg.items() if k != "tool_calls"})
+            continue
+        cleaned.append(msg)
+    return cleaned
+
+
+def _emit_text_with_splitter(
+    text: str,
+    splitter: SentenceSplitter,
+    on_token: Callable[[str], None] | None,
+    on_sentence: Callable[[str], None] | None,
+) -> None:
+    if not text:
+        return
+    if on_token is not None:
+        on_token(text)
+    if on_sentence is not None:
+        for sentence in splitter.feed(text):
+            on_sentence(sentence)
+        trailing = splitter.flush()
+        if trailing:
+            on_sentence(trailing)
+
+
 def ask_jarvis_stream(
     user_input: str,
     approval_handler: ApprovalHandler | None = None,
     on_token: Callable[[str], None] | None = None,
     on_sentence: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
+    on_provider: ProviderHandler | None = None,
 ) -> str:
-    """Stream Ollama replies sentence-by-sentence, safely handling tools and cancellation."""
+    """Route turns through HybridLLMRouter with tool calling, streaming TTS, and cancellation."""
     effective_handler = approval_handler or _cli_approval_handler
-    history = get_recent_messages(limit=HISTORY_LIMIT)
-    messages: list[Any] = [
+    history = _strip_tool_history(
+        [
+            {k: v for k, v in msg.items() if k in {"role", "content", "tool_calls"}}
+            for msg in get_recent_messages(limit=HISTORY_LIMIT)
+        ]
+    )
+    messages: list[dict[str, Any]] = [
         {"role": "system", "content": build_system_prompt()},
         *history,
         {"role": "user", "content": user_input},
     ]
-    tools = select_tools(user_input)
+    selected_tools = select_tools(user_input)
+    tool_schemas = [_TOOL_SCHEMAS[fn.__name__] for fn in selected_tools]
+    tool_phase_done = False
+    emitted_provider: str | None = None
+
+    def _emit_provider(provider: str) -> None:
+        nonlocal emitted_provider
+        if provider and provider != emitted_provider:
+            emitted_provider = provider
+            if on_provider is not None:
+                on_provider(provider)
 
     for _ in range(MAX_ITERATIONS):
         if cancel_event is not None and cancel_event.is_set():
             return _save_interrupted_turn(user_input, "")
 
-        stream = ollama.chat(
-            model=MODEL,
-            messages=messages,
-            tools=tools or None,
-            options={"num_ctx": 4096},
-            stream=True,
-        )
+        if tool_schemas and not tool_phase_done:
+            response, provider = llm_router.chat(messages=messages, tools=tool_schemas)
+            _emit_provider(provider)
 
+            if cancel_event is not None and cancel_event.is_set():
+                return _save_interrupted_turn(user_input, "")
+
+            choice_msg = response.choices[0].message
+            tool_calls = list(choice_msg.tool_calls or [])
+            content = (choice_msg.content or "").strip()
+
+            if tool_calls:
+                # Groq rejects messages[].name; keep assistant and tool messages strictly compliant.
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": choice_msg.content or "",
+                        "tool_calls": [
+                            {
+                                "id": tc.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tc.function.name,
+                                    "arguments": tc.function.arguments or "{}",
+                                },
+                            }
+                            for tc in tool_calls
+                        ],
+                    }
+                )
+
+                for tc in tool_calls:
+                    if cancel_event is not None and cancel_event.is_set():
+                        return _save_interrupted_turn(user_input, "")
+
+                    tool_name = tc.function.name
+                    tool_args, parse_error = _parse_tool_arguments(tc.function.arguments)
+                    if parse_error is not None:
+                        tool_result = parse_error
+                    else:
+                        assert tool_args is not None
+                        print(f"[Tool] Calling {tool_name}({tool_args})")
+                        tool_fn = AVAILABLE_TOOLS.get(tool_name)
+                        if tool_fn is None:
+                            tool_result = f"Error: Unknown tool '{tool_name}'."
+                        elif tool_name in TOOLS_REQUIRING_APPROVAL and not effective_handler(
+                            tool_name, tool_args
+                        ):
+                            tool_result = "User cancelled this action."
+                        else:
+                            try:
+                                tool_result = str(tool_fn(**tool_args))
+                            except Exception as exc:
+                                tool_result = f"Error executing '{tool_name}': {exc}"
+
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "content": str(tool_result),
+                        }
+                    )
+
+                messages.append(
+                    {"role": "system", "content": _POST_TOOL_SYSTEM_INSTRUCTION}
+                )
+                tool_phase_done = True
+                continue
+
+            splitter = SentenceSplitter()
+            _emit_text_with_splitter(content, splitter, on_token, on_sentence)
+            save_message("user", user_input)
+            save_message("assistant", content)
+            return content
+
+        # Pure conversational turn or post-tool follow-up: stream tokens for low-latency TTS
+        if tool_phase_done:
+            stream_messages = messages
+        else:
+            stream_messages = [
+                *_strip_tool_history(messages),
+                {"role": "system", "content": _NO_TOOLS_SYSTEM_INSTRUCTION},
+            ]
         splitter = SentenceSplitter()
         collected_content = ""
-        collected_tool_calls: list[Any] = []
-        held_json_prefix = ""
-        json_suppressed = False
-
+        stream = llm_router.chat_stream(messages=stream_messages)
         try:
-            for chunk in stream:
+            for token, provider in stream:
+                _emit_provider(provider)
                 if cancel_event is not None and cancel_event.is_set():
                     _close_stream(stream)
                     return _save_interrupted_turn(user_input, collected_content)
 
-                msg = chunk.message
-                if msg.tool_calls:
-                    collected_tool_calls.extend(msg.tool_calls)
-
-                token = msg.content or ""
                 if not token:
                     continue
 
                 collected_content += token
-
-                # Never stream raw JSON or pre-tool text to TTS/UI when tool calls appear
-                if collected_tool_calls or json_suppressed:
-                    continue
-
-                # Guard against a model emitting raw JSON tool call text before tool_calls
-                if tools and not collected_content.strip().startswith("{"):
-                    if held_json_prefix:
-                        token = held_json_prefix + token
-                        held_json_prefix = ""
-                elif tools and not held_json_prefix and collected_content.lstrip().startswith("{"):
-                    held_json_prefix += token
-                    if len(held_json_prefix) > 120 or '"name"' in held_json_prefix:
-                        json_suppressed = True
-                        held_json_prefix = ""
-                    continue
-                elif held_json_prefix:
-                    held_json_prefix += token
-                    if '"name"' in held_json_prefix or '"arguments"' in held_json_prefix:
-                        json_suppressed = True
-                        held_json_prefix = ""
-                        continue
-                    if len(held_json_prefix) > 40 and not held_json_prefix.lstrip().startswith("{"):
-                        token = held_json_prefix
-                        held_json_prefix = ""
-                    else:
-                        continue
-
                 if on_token is not None:
                     on_token(token)
                 if on_sentence is not None:
@@ -349,52 +565,6 @@ def ask_jarvis_stream(
 
         if cancel_event is not None and cancel_event.is_set():
             return _save_interrupted_turn(user_input, collected_content)
-
-        if collected_tool_calls:
-            messages.append(
-                {
-                    "role": "assistant",
-                    "content": collected_content,
-                    "tool_calls": collected_tool_calls,
-                }
-            )
-            for tool_call in collected_tool_calls:
-                if cancel_event is not None and cancel_event.is_set():
-                    return _save_interrupted_turn(user_input, "")
-
-                tool_name = tool_call.function.name
-                tool_args = dict(tool_call.function.arguments or {})
-                print(f"[Tool] Calling {tool_name}({tool_args})")
-
-                tool_fn = AVAILABLE_TOOLS.get(tool_name)
-                if tool_fn is None:
-                    tool_result = f"Error: Unknown tool '{tool_name}'."
-                elif tool_name in TOOLS_REQUIRING_APPROVAL and not effective_handler(
-                    tool_name, tool_args
-                ):
-                    tool_result = "User cancelled this action."
-                else:
-                    try:
-                        tool_result = str(tool_fn(**tool_args))
-                    except Exception as exc:
-                        tool_result = f"Error executing '{tool_name}': {exc}"
-
-                messages.append(
-                    {
-                        "role": "tool",
-                        "content": tool_result,
-                        "tool_name": tool_name,
-                    }
-                )
-            continue
-
-        # Flush any held non-JSON prefix and trailing partial sentence
-        if held_json_prefix and not json_suppressed:
-            if on_token is not None:
-                on_token(held_json_prefix)
-            if on_sentence is not None:
-                for sentence in splitter.feed(held_json_prefix):
-                    on_sentence(sentence)
 
         trailing = splitter.flush()
         if trailing and on_sentence is not None:
@@ -422,12 +592,12 @@ def ask_jarvis(
     user_input: str,
     approval_handler: ApprovalHandler | None = None,
 ) -> str:
-    """Send user input to Ollama, execute any requested tool calls, and return the final answer."""
+    """Send user input through HybridLLMRouter, execute tools, and return the final answer."""
     return ask_jarvis_stream(user_input, approval_handler=approval_handler)
 
 
 if __name__ == "__main__":
-    print(f"Jarvis Local CLI ({MODEL}). Type 'exit' or 'quit' to quit.")
+    print(f"Jarvis Local CLI ({llm_router.describe_active_model()}). Type 'exit' or 'quit' to quit.")
     while True:
         try:
             user_text = input("\nYou: ").strip()
@@ -442,13 +612,16 @@ if __name__ == "__main__":
             print("Goodbye.")
             break
 
+        active_provider: list[str] = []
         try:
             print("\nJarvis: ", end="", flush=True)
             answer = ask_jarvis_stream(
                 user_text,
                 on_token=lambda tok: print(tok, end="", flush=True),
+                on_provider=lambda p: active_provider.append(p),
             )
-            print()
+            tag = f" [{active_provider[-1]}]" if active_provider else ""
+            print(tag)
             if not answer:
                 print("(No response)")
         except Exception as exc:

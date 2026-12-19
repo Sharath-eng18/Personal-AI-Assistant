@@ -13,3 +13,5 @@ openwakeword
 onnxruntime
 playwright
 silero-vad
+openai
+python-dotenv
