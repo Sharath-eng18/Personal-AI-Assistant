@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jarvis Local</title>
+  <style>
+    :root {
+      --bg: #050a14;
+      --panel: #0b1324;
+      --panel-border: #1b2b48;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.25);
+      --listening: #ef4444;
+      --thinking: #f59e0b;
+      --speaking: #10b981;
+      --user-bg: #12233d;
+      --jarvis-bg: #0e1a2f;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top, #0d1b33 0%, var(--bg) 65%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 820px;
+      height: calc(100vh - 40px);
+      display: flex;
+      flex-direction: column;
+      background: rgba(11, 19, 36, 0.92);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--panel-border);
+      background: rgba(8, 14, 27, 0.9);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .core-ring {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 14px var(--accent);
+      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .core-ring.listening {
+      background: var(--listening);
+      box-shadow: 0 0 18px var(--listening);
+    }
+
+    .core-ring.thinking {
+      background: var(--thinking);
+      box-shadow: 0 0 18px var(--thinking);
+    }
+
+    .core-ring.speaking {
+      background: var(--speaking);
+      box-shadow: 0 0 18px var(--speaking);
+    }
+
+    .brand h1 {
+      font-size: 1.05rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .clear-btn {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      border: 1px solid var(--panel-border);
+      background: rgba(15, 27, 49, 0.85);
+      color: var(--muted);
+    }
+
+    .clear-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      border: 1px solid var(--panel-border);
+      background: rgba(15, 27, 49, 0.85);
+      color: var(--text);
+    }
+
+    .transcript-log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .message {
+      max-width: 82%;
+      padding: 12px 16px;
+      border-radius: 12px;
+      line-height: 1.5;
+      font-size: 0.95rem;
+      border: 1px solid var(--panel-border);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .message.user {
+      align-self: flex-end;
+      background: var(--user-bg);
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+
+    .message.jarvis {
+      align-self: flex-start;
+      background: var(--jarvis-bg);
+    }
+
+    .message.system {
+      align-self: center;
+      max-width: 90%;
+      background: transparent;
+      border-style: dashed;
+      color: var(--muted);
+      font-size: 0.85rem;
+      padding: 8px 14px;
+    }
+
+    .approval-card {
+      align-self: flex-start;
+      max-width: 88%;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #101c33;
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .approval-title {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--thinking);
+      font-weight: 600;
+    }
+
+    .approval-detail {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.86rem;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .approval-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .approve-btn,
+    .cancel-btn {
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .approve-btn {
+      background: #059669;
+      color: #ffffff;
+    }
+
+    .cancel-btn {
+      background: #334155;
+      color: var(--text);
+    }
+
+    .approval-status {
+      font-size: 0.82rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .message .role {
+      display: block;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+
+    .message.user .role {
+      color: #7dd3fc;
+    }
+
+    .controls {
+      padding: 16px 22px;
+      border-top: 1px solid var(--panel-border);
+      background: rgba(8, 14, 27, 0.92);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .ptt-row {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      transition: transform 0.1s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .ptt-btn {
+      flex: 1;
+      padding: 13px 20px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0284c7, #0ea5e9);
+      color: #ffffff;
+      box-shadow: 0 0 20px var(--accent-glow);
+    }
+
+    .ptt-btn.recording {
+      background: linear-gradient(135deg, #dc2626, #ef4444);
+      box-shadow: 0 0 22px rgba(239, 68, 68, 0.35);
+    }
+
+    .wake-btn {
+      padding: 13px 16px;
+      border-radius: 10px;
+      background: #17253f;
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      white-space: nowrap;
+    }
+
+    .wake-btn.active {
+      background: linear-gradient(135deg, #047857, #10b981);
+      border-color: rgba(16, 185, 129, 0.7);
+      color: #ffffff;
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.28);
+    }
+
+    .stop-btn {
+      padding: 13px 16px;
+      border-radius: 10px;
+      background: #7f1d1d;
+      color: #ffffff;
+      border: 1px solid rgba(239, 68, 68, 0.55);
+      white-space: nowrap;
+    }
+
+    .stop-btn:hover:not(:disabled) {
+      background: #dc2626;
+    }
+
+    .text-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .text-row input {
+      flex: 1;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--panel-border);
+      background: #070d1a;
+      color: var(--text);
+      font-size: 0.95rem;
+      outline: none;
+    }
+
+    .text-row input:focus {
+      border-color: var(--accent);
+    }
+
+    .send-btn {
+      padding: 11px 18px;
+      border-radius: 10px;
+      background: #17253f;
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+    }
+
+    .send-btn:hover:not(:disabled) {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="brand">
+        <div id="coreRing" class="core-ring"></div>
+        <h1>Jarvis Local</h1>
+      </div>
+      <div class="header-actions">
+        <button id="clearBtn" class="clear-btn" type="button">Clear Chat</button>
+        <div id="statusPill" class="status-pill">Connecting...</div>
+      </div>
+    </header>
+
+    <section id="log" class="transcript-log" aria-live="polite">
+      <div class="message system">
+        Offline local assistant ready. Click Push-to-Talk or type a message below.
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="ptt-row">
+        <button id="pttBtn" class="ptt-btn" type="button" disabled>
+          Push-to-Talk (Click to Speak)
+        </button>
+        <button id="wakeBtn" class="wake-btn" type="button" disabled>
+          Hands-Free Mode (Hey Jarvis)
+        </button>
+        <button id="stopBtn" class="stop-btn" type="button" disabled>
+          Stop
+        </button>
+      </div>
+      <form id="textForm" class="text-row">
+        <input
+          id="textInput"
+          type="text"
+          placeholder="Type a message to Jarvis..."
+          autocomplete="off"
+        />
+        <button id="sendBtn" class="send-btn" type="submit" disabled>Send</button>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    const logEl = document.getElementById("log");
+    const clearBtn = document.getElementById("clearBtn");
+    const statusPill = document.getElementById("statusPill");
+    const coreRing = document.getElementById("coreRing");
+    const pttBtn = document.getElementById("pttBtn");
+    const wakeBtn = document.getElementById("wakeBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const textForm = document.getElementById("textForm");
+    const textInput = document.getElementById("textInput");
+    const sendBtn = document.getElementById("sendBtn");
+
+    let ws = null;
+    let mediaRecorder = null;
+    let mediaStream = null;
+    let audioChunks = [];
+    let isRecording = false;
+    let isPlayingAudio = false;
+    let currentAudio = null;
+    let audioQueue = [];
+    let wakeWordEnabled = false;
+    let activeJarvisBody = null;
+    let isGenerating = false;
+
+    const STATUS_LABELS = {
+      idle: "Idle",
+      listening: "Listening...",
+      thinking: "Thinking...",
+      speaking: "Speaking...",
+      interrupted: "Interrupted",
+    };
+
+    function updateStopButton() {
+      const canStop = Boolean(ws && ws.readyState === WebSocket.OPEN && (isGenerating || isPlayingAudio || audioQueue.length > 0));
+      stopBtn.disabled = !canStop;
+    }
+
+    function setStatus(state) {
+      const normalized = STATUS_LABELS[state] ? state : "idle";
+      statusPill.textContent = STATUS_LABELS[normalized];
+      const ringState = normalized === "idle" || normalized === "interrupted" ? "" : normalized;
+      coreRing.className = "core-ring " + ringState;
+      updateStopButton();
+    }
+
+    function appendMessage(role, text) {
+      const card = document.createElement("div");
+      if (role === "system") {
+        card.className = "message system";
+        card.textContent = text;
+        logEl.appendChild(card);
+        logEl.scrollTop = logEl.scrollHeight;
+        return card;
+      }
+
+      card.className = "message " + role;
+      const roleLabel = document.createElement("span");
+      roleLabel.className = "role";
+      roleLabel.textContent = role === "user" ? "You" : "Jarvis";
+      const body = document.createElement("div");
+      body.textContent = text;
+      card.appendChild(roleLabel);
+      card.appendChild(body);
+      logEl.appendChild(card);
+      logEl.scrollTop = logEl.scrollHeight;
+      return body;
+    }
+
+    function appendApprovalCard(requestId, toolName, args) {
+      const card = document.createElement("div");
+      card.className = "approval-card";
+
+      const title = document.createElement("div");
+      title.className = "approval-title";
+      title.textContent = "Approval Required";
+
+      const detail = document.createElement("div");
+      detail.className = "approval-detail";
+      detail.textContent = `Jarvis wants to run: ${toolName}(${JSON.stringify(args || {})})`;
+
+      const actions = document.createElement("div");
+      actions.className = "approval-actions";
+
+      const approveBtn = document.createElement("button");
+      approveBtn.type = "button";
+      approveBtn.className = "approve-btn";
+      approveBtn.textContent = "Approve";
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "cancel-btn";
+      cancelBtn.textContent = "Cancel";
+
+      const statusLabel = document.createElement("span");
+      statusLabel.className = "approval-status";
+
+      const resolveApproval = (approved) => {
+        approveBtn.disabled = true;
+        cancelBtn.disabled = true;
+        statusLabel.textContent = approved ? "Approved" : "Cancelled";
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(
+            JSON.stringify({
+              type: "approval_response",
+              request_id: requestId,
+              approved,
+            })
+          );
+        }
+      };
+
+      approveBtn.addEventListener("click", () => resolveApproval(true));
+      cancelBtn.addEventListener("click", () => resolveApproval(false));
+
+      actions.appendChild(approveBtn);
+      actions.appendChild(cancelBtn);
+      actions.appendChild(statusLabel);
+
+      card.appendChild(title);
+      card.appendChild(detail);
+      card.appendChild(actions);
+      logEl.appendChild(card);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function stopPlayback() {
+      audioQueue = [];
+      if (currentAudio) {
+        currentAudio.pause();
+        currentAudio = null;
+      }
+      isPlayingAudio = false;
+      updateStopButton();
+    }
+
+    function updateWakeButton(enabled) {
+      wakeWordEnabled = Boolean(enabled);
+      wakeBtn.classList.toggle("active", wakeWordEnabled);
+      wakeBtn.textContent = wakeWordEnabled
+        ? "Hands-Free: ON (Hey Jarvis)"
+        : "Hands-Free Mode (Hey Jarvis)";
+    }
+
+    function playNextAudio() {
+      if (isPlayingAudio || audioQueue.length === 0) {
+        if (!isPlayingAudio && audioQueue.length === 0) {
+          if (!isRecording) {
+            setStatus("idle");
+          }
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "playback_done" }));
+          }
+        }
+        return;
+      }
+
+      const blob = audioQueue.shift();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      currentAudio = audio;
+      isPlayingAudio = true;
+      setStatus("speaking");
+
+      const finish = () => {
+        URL.revokeObjectURL(url);
+        if (currentAudio === audio) {
+          currentAudio = null;
+          isPlayingAudio = false;
+          playNextAudio();
+        }
+      };
+
+      audio.addEventListener("ended", finish);
+      audio.addEventListener("error", finish);
+      audio.play().catch((err) => {
+        appendMessage("system", "Audio playback blocked or failed: " + err.message);
+        finish();
+      });
+    }
+
+    function enqueueAudioBlob(blob) {
+      audioQueue.push(blob);
+      playNextAudio();
+    }
+
+    function connectWebSocket() {
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      ws.binaryType = "blob";
+
+      ws.addEventListener("open", () => {
+        pttBtn.disabled = false;
+        wakeBtn.disabled = false;
+        sendBtn.disabled = false;
+        updateWakeButton(false);
+        setStatus("idle");
+      });
+
+      ws.addEventListener("message", (event) => {
+        if (event.data instanceof Blob) {
+          enqueueAudioBlob(event.data);
+          return;
+        }
+
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "status") {
+            const nextState = msg.state || msg.value;
+            if (nextState === "thinking" || nextState === "speaking") {
+              isGenerating = true;
+            } else if (nextState === "idle" || nextState === "interrupted") {
+              isGenerating = false;
+            }
+            if (nextState === "interrupted") {
+              stopPlayback();
+            }
+            if (msg.value === "idle" && (isPlayingAudio || audioQueue.length > 0 || isRecording)) {
+              updateStopButton();
+              return;
+            }
+            setStatus(nextState);
+          } else if (msg.type === "interrupt") {
+            isGenerating = false;
+            stopPlayback();
+            setStatus("interrupted");
+          } else if (msg.type === "transcript_start") {
+            isGenerating = true;
+            activeJarvisBody = appendMessage("jarvis", "");
+            updateStopButton();
+          } else if (msg.type === "transcript_delta") {
+            if (!activeJarvisBody) {
+              activeJarvisBody = appendMessage("jarvis", "");
+            }
+            activeJarvisBody.textContent += msg.delta || "";
+            logEl.scrollTop = logEl.scrollHeight;
+          } else if (msg.type === "transcript_end") {
+            isGenerating = false;
+            if (activeJarvisBody) {
+              if (msg.interrupted) {
+                const base = activeJarvisBody.textContent.trim();
+                activeJarvisBody.textContent = base ? base + " [interrupted]" : "[interrupted]";
+              } else if (msg.text) {
+                activeJarvisBody.textContent = msg.text;
+              }
+            } else if (msg.text) {
+              appendMessage("jarvis", msg.interrupted ? msg.text + " [interrupted]" : msg.text);
+            }
+            activeJarvisBody = null;
+            updateStopButton();
+          } else if (msg.type === "transcript") {
+            appendMessage(msg.role === "user" ? "user" : "jarvis", msg.text);
+          } else if (msg.type === "approval_request") {
+            appendApprovalCard(msg.request_id, msg.tool, msg.args);
+          } else if (msg.type === "wake_word_status") {
+            updateWakeButton(msg.enabled);
+          } else if (msg.type === "info" || msg.type === "error") {
+            appendMessage("system", msg.text);
+          }
+        } catch (err) {
+          appendMessage("system", "Invalid server message: " + err.message);
+        }
+      });
+
+      ws.addEventListener("close", () => {
+        pttBtn.disabled = true;
+        wakeBtn.disabled = true;
+        stopBtn.disabled = true;
+        sendBtn.disabled = true;
+        isGenerating = false;
+        activeJarvisBody = null;
+        updateWakeButton(false);
+        document.querySelectorAll(".approve-btn:not(:disabled), .cancel-btn:not(:disabled)").forEach((btn) => {
+          btn.disabled = true;
+        });
+        statusPill.textContent = "Reconnecting...";
+        coreRing.className = "core-ring";
+        setTimeout(connectWebSocket, 1500);
+      });
+    }
+
+    function stopMediaTracks() {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+        mediaStream = null;
+      }
+    }
+
+    async function startRecording() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      stopPlayback();
+
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        audioChunks = [];
+        const options = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+          ? { mimeType: "audio/webm;codecs=opus" }
+          : undefined;
+        mediaRecorder = new MediaRecorder(mediaStream, options);
+
+        mediaRecorder.addEventListener("dataavailable", (event) => {
+          if (event.data && event.data.size > 0) {
+            audioChunks.push(event.data);
+          }
+        });
+
+        mediaRecorder.addEventListener("stop", () => {
+          const mimeType = mediaRecorder.mimeType || "audio/webm";
+          const blob = new Blob(audioChunks, { type: mimeType });
+          stopMediaTracks();
+          if (blob.size > 0 && ws && ws.readyState === WebSocket.OPEN) {
+            setStatus("thinking");
+            ws.send(blob);
+          } else {
+            setStatus("idle");
+          }
+        });
+
+        mediaRecorder.start();
+        isRecording = true;
+        pttBtn.classList.add("recording");
+        pttBtn.textContent = "Stop & Send";
+        setStatus("listening");
+      } catch (err) {
+        stopMediaTracks();
+        appendMessage("system", "Microphone access error: " + err.message);
+        setStatus("idle");
+      }
+    }
+
+    function stopRecording() {
+      if (!isRecording || !mediaRecorder) return;
+      isRecording = false;
+      pttBtn.classList.remove("recording");
+      pttBtn.textContent = "Push-to-Talk (Click to Speak)";
+      if (mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+    }
+
+    pttBtn.addEventListener("click", () => {
+      if (isRecording) {
+        stopRecording();
+      } else {
+        startRecording();
+      }
+    });
+
+    wakeBtn.addEventListener("click", () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const nextState = !wakeWordEnabled;
+      ws.send(JSON.stringify({ type: "wake_word", enabled: nextState }));
+    });
+
+    stopBtn.addEventListener("click", () => {
+      isGenerating = false;
+      stopPlayback();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "cancel" }));
+      }
+      setStatus("interrupted");
+    });
+
+    textForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = textInput.value.trim();
+      if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+      stopPlayback();
+      appendMessage("user", text);
+      setStatus("thinking");
+      ws.send(JSON.stringify({ type: "text", content: text }));
+      textInput.value = "";
+    });
+
+    function renderSystemGreeting() {
+      logEl.innerHTML = "";
+      appendMessage(
+        "system",
+        "Offline local assistant ready. Click Push-to-Talk or type a message below."
+      );
+    }
+
+    async function loadHistory() {
+      try {
+        const res = await fetch("/history");
+        if (!res.ok) return;
+        const data = await res.json();
+        const messages = Array.isArray(data.messages) ? data.messages : [];
+        if (messages.length === 0) return;
+
+        logEl.innerHTML = "";
+        for (const msg of messages) {
+          const uiRole = msg.role === "user" ? "user" : "jarvis";
+          appendMessage(uiRole, msg.content);
+        }
+      } catch (err) {
+        appendMessage("system", "Could not load chat history: " + err.message);
+      }
+    }
+
+    clearBtn.addEventListener("click", async () => {
+      stopPlayback();
+      try {
+        const res = await fetch("/history", { method: "DELETE" });
+        if (!res.ok) {
+          throw new Error("HTTP " + res.status);
+        }
+        renderSystemGreeting();
+      } catch (err) {
+        appendMessage("system", "Failed to clear chat history: " + err.message);
+      }
+    });
+
+    loadHistory();
+    connectWebSocket();
+  </script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+ollama
+psutil
+faster-whisper
+kokoro>=0.9.4
+sounddevice
+soundfile
+numpy
+fastapi
+uvicorn[standard]
+websockets
+emoji
+openwakeword
+onnxruntime
+playwright
+silero-vad
