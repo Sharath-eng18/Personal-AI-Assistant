@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
+from datetime import datetime
 import json
 from pathlib import Path
 import sys
@@ -12,6 +13,7 @@ import uuid
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 import numpy as np
+import psutil
 
 # Ensure `uvicorn backend.main:app` resolves `backend.*` imports from jarvis-local/
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -113,6 +115,80 @@ def _llm_status_payload(provider: str | None = None) -> dict[str, Any]:
     return {"type": "llm_status", **status}
 
 
+def _mcp_status_payload() -> dict[str, Any]:
+    status = mcp_manager.get_status()
+    connected = set(status.get("server_names") or [])
+    nodes = [
+        {"id": "filesystem", "label": "Filesystem", "connected": "filesystem" in connected},
+        {"id": "github", "label": "GitHub", "connected": "github" in connected},
+        {"id": "gmail", "label": "Gmail", "connected": "gmail" in connected},
+        {"id": "web_search", "label": "Web Search", "connected": True},
+    ]
+    return {"type": "mcp_status", **status, "nodes": nodes}
+
+
+def _pipeline_metrics_payload(
+    llm_provider: str | None = None,
+    tts_provider: str | None = None,
+) -> dict[str, Any]:
+    status = llm_router.get_status()
+    resolved_llm_provider = llm_provider or status.get("provider") or "ollama"
+    llm_model = (
+        status.get("cloud_model")
+        if resolved_llm_provider == "groq"
+        else status.get("local_model")
+    )
+    raw_tts = (
+        tts_provider
+        or status.get("last_tts_provider")
+        or ("local" if status.get("tts_mode") == "local" else "groq")
+    )
+    tts_label = "Orpheus" if str(raw_tts).lower() == "groq" else "kokoro-onnx"
+    return {
+        "type": "pipeline_metrics",
+        "stt_ms": status.get("last_stt_latency_ms"),
+        "stt_provider": status.get("last_stt_provider") or status.get("stt_mode") or "hybrid",
+        "llm_model": str(llm_model or "").split("/")[-1],
+        "llm_provider": resolved_llm_provider,
+        "tts_provider": tts_label,
+    }
+
+
+def _collect_system_stats() -> dict[str, Any]:
+    cpu = round(float(psutil.cpu_percent(interval=None)), 1)
+    ram = round(float(psutil.virtual_memory().percent), 1)
+    battery_pct: float | None = None
+    plugged: bool | None = None
+    try:
+        bat = psutil.sensors_battery()
+        if bat is not None:
+            battery_pct = round(float(bat.percent), 1)
+            plugged = bool(bat.power_plugged)
+    except Exception:
+        pass
+    return {
+        "type": "system_stats",
+        "cpu": cpu,
+        "ram": ram,
+        "battery": battery_pct,
+        "plugged": plugged,
+    }
+
+
+async def _system_stats_loop(websocket: WebSocket) -> None:
+    """Push lightweight psutil vitals every 3 seconds without blocking streams."""
+    psutil.cpu_percent(interval=None)
+    while True:
+        try:
+            payload = await asyncio.to_thread(_collect_system_stats)
+            await websocket.send_json(payload)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            break
+        await asyncio.sleep(3.0)
+
+
 async def _send_status(
     websocket: WebSocket,
     value: str,
@@ -176,6 +252,21 @@ async def _handle_jarvis_reply(
             loop,
         )
 
+    def _on_tool_activity(tool_name: str, node: str, status: str) -> None:
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        asyncio.run_coroutine_threadsafe(
+            websocket.send_json(
+                {
+                    "type": "tool_activity",
+                    "tool": tool_name,
+                    "node": node,
+                    "status": status,
+                    "timestamp": timestamp,
+                }
+            ),
+            loop,
+        )
+
     def _on_token(token: str) -> None:
         if cancel_event.is_set():
             return
@@ -225,6 +316,7 @@ async def _handle_jarvis_reply(
                 cancel_event=cancel_event,
                 on_provider=_on_provider,
                 on_status=_on_status,
+                on_tool_activity=_on_tool_activity,
                 use_vision=use_vision,
             )
     finally:
@@ -236,6 +328,12 @@ async def _handle_jarvis_reply(
 
     interrupted = cancel_event.is_set()
     final_provider = used_provider or llm_router.active_provider
+    await websocket.send_json(
+        _pipeline_metrics_payload(
+            llm_provider=final_provider,
+            tts_provider=getattr(voice, "last_tts_provider", None),
+        )
+    )
     await websocket.send_json(
         {
             "type": "transcript_end",
@@ -565,7 +663,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
     await _send_status(websocket, "idle", state="idle")
     await websocket.send_json(_llm_status_payload())
-    await websocket.send_json({"type": "mcp_status", **mcp_manager.get_status()})
+    await websocket.send_json(_mcp_status_payload())
+    await websocket.send_json(_pipeline_metrics_payload())
+    stats_task = asyncio.create_task(_system_stats_loop(websocket))
 
     try:
         while True:
@@ -741,6 +841,11 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         for event, result_box in list(pending_approvals.values()):
             result_box["approved"] = False
             event.set()
+        stats_task.cancel()
+        try:
+            await stats_task
+        except BaseException:
+            pass
         await _stop_wake_mode()
         if active_turn_task is not None and not active_turn_task.done():
             active_turn_task.cancel()

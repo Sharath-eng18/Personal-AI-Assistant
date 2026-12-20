@@ -792,6 +792,373 @@
       background: linear-gradient(135deg, #047857, #059669);
     }
 
+    /* Ultra-subtle corner HUD brackets */
+    .hud-bracket {
+      position: fixed;
+      width: 28px;
+      height: 28px;
+      pointer-events: none;
+      z-index: 2;
+      border-color: rgba(255, 255, 255, 0.06);
+      border-style: solid;
+      border-width: 0;
+    }
+
+    .hud-bracket.tl { top: 14px; left: 14px; border-top-width: 1.5px; border-left-width: 1.5px; border-top-left-radius: 6px; }
+    .hud-bracket.tr { top: 14px; right: 14px; border-top-width: 1.5px; border-right-width: 1.5px; border-top-right-radius: 6px; }
+    .hud-bracket.bl { bottom: 14px; left: 14px; border-bottom-width: 1.5px; border-left-width: 1.5px; border-bottom-left-radius: 6px; }
+    .hud-bracket.br { bottom: 14px; right: 14px; border-bottom-width: 1.5px; border-right-width: 1.5px; border-bottom-right-radius: 6px; }
+
+    /* 3-Column Widescreen HUD Grid */
+    .hud-grid {
+      flex: 1;
+      width: 100%;
+      max-width: 1480px;
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr) 260px;
+      align-items: center;
+      gap: 28px;
+      min-height: 0;
+      padding: 6px 0;
+    }
+
+    .side-rail {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      width: 260px;
+      z-index: 6;
+    }
+
+    .rail-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.085);
+      border-radius: 16px;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      padding: 13px 14px;
+      opacity: 0.7;
+      transition: opacity 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .rail-card:hover {
+      opacity: 1;
+      border-color: rgba(148, 163, 184, 0.24);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+
+    .rail-title {
+      font-size: 0.65rem;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    /* Vitals Bars */
+    .vital-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .vital-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .vital-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.74rem;
+      color: var(--text);
+    }
+
+    .vital-meta .val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: #cbd5e1;
+      font-size: 0.72rem;
+    }
+
+    .vital-track {
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .vital-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #0ea5e9, #38bdf8);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
+      transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s ease;
+    }
+
+    .vital-fill.ram {
+      background: linear-gradient(90deg, #6366f1, #a855f7);
+      box-shadow: 0 0 10px rgba(129, 140, 248, 0.55);
+    }
+
+    .vital-fill.bat {
+      background: linear-gradient(90deg, #059669, #34d399);
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.55);
+    }
+
+    .vital-fill.warn {
+      background: linear-gradient(90deg, #d97706, #f59e0b);
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.55);
+    }
+
+    .vital-fill.crit {
+      background: linear-gradient(90deg, #dc2626, #f43f5e);
+      box-shadow: 0 0 10px rgba(244, 63, 94, 0.55);
+    }
+
+    /* Pipeline Latency Rows */
+    .metric-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .metric-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.74rem;
+    }
+
+    .metric-key {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--dim);
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+    }
+
+    .metric-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--text);
+      font-size: 0.72rem;
+      text-align: right;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* MCP & Tool Node Pills */
+    .node-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .node-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 9px;
+      border-radius: 10px;
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: var(--muted);
+      background: rgba(15, 23, 42, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      transition: border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .node-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #475569;
+      flex-shrink: 0;
+    }
+
+    .node-pill.connected {
+      color: var(--text);
+    }
+
+    .node-pill.connected .node-dot {
+      background: var(--emerald);
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.85);
+    }
+
+    .node-pill.active {
+      color: #cffafe;
+      border-color: rgba(56, 189, 248, 0.75);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.32);
+      animation: nodePulse 1.15s ease-in-out infinite;
+    }
+
+    .node-pill.active .node-dot {
+      background: var(--cyan);
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.95);
+    }
+
+    @keyframes nodePulse {
+      0%, 100% { box-shadow: 0 0 8px rgba(56, 189, 248, 0.22); }
+      50% { box-shadow: 0 0 20px rgba(56, 189, 248, 0.55); }
+    }
+
+    /* Digital Clock Card */
+    .clock-card {
+      text-align: center;
+      padding: 15px 14px;
+    }
+
+    .clock-time {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 1.9rem;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      color: var(--text-bright);
+      line-height: 1.1;
+      text-shadow: 0 0 20px rgba(56, 189, 248, 0.2);
+    }
+
+    .clock-date {
+      margin-top: 5px;
+      font-size: 0.68rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* Live Tool Execution Feed */
+    .tool-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 168px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
+    }
+
+    .feed-empty {
+      font-size: 0.72rem;
+      color: var(--dim);
+      font-style: italic;
+    }
+
+    .feed-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 8px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.42);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.68rem;
+      color: #cbd5e1;
+    }
+
+    .feed-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+
+    .feed-time {
+      color: var(--dim);
+      margin-right: 4px;
+    }
+
+    .feed-status {
+      width: 14px;
+      height: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 0.72rem;
+    }
+
+    .feed-spinner {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1.6px solid rgba(56, 189, 248, 0.25);
+      border-top-color: var(--cyan);
+      animation: feedSpin 0.75s linear infinite;
+    }
+
+    @keyframes feedSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    .feed-status.done { color: var(--emerald); }
+    .feed-status.error { color: var(--rose); }
+
+    /* Quick-Command Chips */
+    .quick-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .quick-btn {
+      width: 100%;
+      text-align: left;
+      padding: 8px 11px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 500;
+      color: var(--text);
+      background: rgba(15, 23, 42, 0.5);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.12s ease;
+    }
+
+    .quick-btn:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.12);
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #e0f2fe;
+      transform: translateX(2px);
+    }
+
+    .quick-btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .quick-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .quick-arrow {
+      color: var(--dim);
+      font-size: 0.8rem;
+    }
+
+    @media (max-width: 1024px) {
+      .hud-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+      }
+
+      .side-rail,
+      .hud-bracket {
+        display: none;
+      }
+    }
+
     @media (max-width: 680px) {
       .shell {
         padding: 12px 12px 18px;
@@ -819,6 +1186,10 @@
 </head>
 <body>
   <div class="ambient-bg" aria-hidden="true"></div>
+  <div class="hud-bracket tl" aria-hidden="true"></div>
+  <div class="hud-bracket tr" aria-hidden="true"></div>
+  <div class="hud-bracket bl" aria-hidden="true"></div>
+  <div class="hud-bracket br" aria-hidden="true"></div>
 
   <div class="shell">
     <!-- Top Minimal Bar -->
@@ -847,28 +1218,130 @@
       </div>
     </header>
 
-    <!-- Center Fluid Orb Stage -->
-    <main class="stage">
-      <div
-        id="orbWrap"
-        class="orb-wrap"
-        role="button"
-        tabindex="0"
-        aria-label="Interact with Jarvis orb"
-      >
-        <div id="orbHalo" class="orb-halo" aria-hidden="true"></div>
-        <canvas id="orbCanvas" aria-hidden="true"></canvas>
-        <div id="orbHint" class="orb-hint">Click to speak</div>
-      </div>
+    <!-- 3-Column Widescreen HUD Layout -->
+    <div class="hud-grid">
+      <!-- Left Rail: System & AI Telemetry -->
+      <aside class="side-rail left" aria-label="System and AI telemetry">
+        <section class="rail-card">
+          <div class="rail-title">System Vitals</div>
+          <div class="vital-list">
+            <div class="vital-row">
+              <div class="vital-meta">
+                <span>CPU</span>
+                <span id="cpuVal" class="val">--%</span>
+              </div>
+              <div class="vital-track"><div id="cpuBar" class="vital-fill"></div></div>
+            </div>
+            <div class="vital-row">
+              <div class="vital-meta">
+                <span>RAM</span>
+                <span id="ramVal" class="val">--%</span>
+              </div>
+              <div class="vital-track"><div id="ramBar" class="vital-fill ram"></div></div>
+            </div>
+            <div class="vital-row">
+              <div class="vital-meta">
+                <span>Battery</span>
+                <span id="batVal" class="val">--</span>
+              </div>
+              <div class="vital-track"><div id="batBar" class="vital-fill bat"></div></div>
+            </div>
+          </div>
+        </section>
 
-      <div class="subtitle-zone" aria-live="polite">
-        <div id="statusLine" class="status-line">
-          <span class="status-pulse" aria-hidden="true"></span>
-          <span id="statusText">Connecting...</span>
+        <section class="rail-card">
+          <div class="rail-title">Pipeline Latency</div>
+          <div class="metric-list">
+            <div class="metric-row">
+              <span class="metric-key">STT</span>
+              <span id="metricStt" class="metric-val">--</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-key">LLM</span>
+              <span id="metricLlm" class="metric-val">--</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-key">TTS</span>
+              <span id="metricTts" class="metric-val">--</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="rail-card">
+          <div class="rail-title">MCP &amp; Tool Nodes</div>
+          <div class="node-grid">
+            <div id="node-filesystem" class="node-pill" data-node="filesystem">
+              <span class="node-dot"></span><span>Filesystem</span>
+            </div>
+            <div id="node-github" class="node-pill" data-node="github">
+              <span class="node-dot"></span><span>GitHub</span>
+            </div>
+            <div id="node-gmail" class="node-pill" data-node="gmail">
+              <span class="node-dot"></span><span>Gmail</span>
+            </div>
+            <div id="node-web_search" class="node-pill connected" data-node="web_search">
+              <span class="node-dot"></span><span>Web Search</span>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Center Fluid Orb Stage -->
+      <main class="stage">
+        <div
+          id="orbWrap"
+          class="orb-wrap"
+          role="button"
+          tabindex="0"
+          aria-label="Interact with Jarvis orb"
+        >
+          <div id="orbHalo" class="orb-halo" aria-hidden="true"></div>
+          <canvas id="orbCanvas" aria-hidden="true"></canvas>
+          <div id="orbHint" class="orb-hint">Click to speak</div>
         </div>
-        <div id="liveCaption" class="live-caption faded"></div>
-      </div>
-    </main>
+
+        <div class="subtitle-zone" aria-live="polite">
+          <div id="statusLine" class="status-line">
+            <span class="status-pulse" aria-hidden="true"></span>
+            <span id="statusText">Connecting...</span>
+          </div>
+          <div id="liveCaption" class="live-caption faded"></div>
+        </div>
+      </main>
+
+      <!-- Right Rail: Clock, Live Tool Feed & Quick Commands -->
+      <aside class="side-rail right" aria-label="Clock, tool feed, and quick commands">
+        <section class="rail-card clock-card">
+          <div id="clockTime" class="clock-time">--:--</div>
+          <div id="clockDate" class="clock-date">--- · --- --</div>
+        </section>
+
+        <section class="rail-card">
+          <div class="rail-title">Live Tool Feed</div>
+          <div id="toolFeed" class="tool-feed">
+            <div class="feed-empty">No tool calls yet</div>
+          </div>
+        </section>
+
+        <section class="rail-card">
+          <div class="rail-title">Quick Commands</div>
+          <div class="quick-grid">
+            <button class="quick-btn" type="button" data-action="vision" data-prompt="What is on my screen right now?" disabled>
+              <span>Look at my screen</span><span class="quick-arrow">↗</span>
+            </button>
+            <button class="quick-btn" type="button" data-action="text" data-prompt="What are my most recent GitHub repositories?" disabled>
+              <span>My GitHub repos</span><span class="quick-arrow">↗</span>
+            </button>
+            <button class="quick-btn" type="button" data-action="text" data-prompt="List the folders in my Projects directory" disabled>
+              <span>List Projects</span><span class="quick-arrow">↗</span>
+            </button>
+            <button class="quick-btn" type="button" data-action="text" data-prompt="Give me a quick system status report" disabled>
+              <span>System stats</span><span class="quick-arrow">↗</span>
+            </button>
+          </div>
+        </section>
+      </aside>
+    </div>
 
     <!-- Bottom Floating Control Pill -->
     <footer class="control-bar">
@@ -1025,6 +1498,202 @@
     const approvalArgsEl = document.getElementById("approvalArgs");
     const approvalApproveBtn = document.getElementById("approvalApproveBtn");
     const approvalDenyBtn = document.getElementById("approvalDenyBtn");
+
+    // Side-Rail HUD Elements
+    const cpuVal = document.getElementById("cpuVal");
+    const cpuBar = document.getElementById("cpuBar");
+    const ramVal = document.getElementById("ramVal");
+    const ramBar = document.getElementById("ramBar");
+    const batVal = document.getElementById("batVal");
+    const batBar = document.getElementById("batBar");
+    const metricStt = document.getElementById("metricStt");
+    const metricLlm = document.getElementById("metricLlm");
+    const metricTts = document.getElementById("metricTts");
+    const clockTime = document.getElementById("clockTime");
+    const clockDate = document.getElementById("clockDate");
+    const toolFeed = document.getElementById("toolFeed");
+    const quickButtons = Array.from(document.querySelectorAll(".quick-btn"));
+    const toolFeedEntries = [];
+    const activeNodeCounts = {};
+
+    function updateClock() {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, "0");
+      const mm = String(now.getMinutes()).padStart(2, "0");
+      const day = now.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase();
+      const mon = now.toLocaleDateString("en-US", { month: "short" }).toUpperCase();
+      const dateNum = now.getDate();
+      clockTime.textContent = `${hh}:${mm}`;
+      clockDate.textContent = `${day} · ${mon} ${dateNum}`;
+    }
+    updateClock();
+    setInterval(updateClock, 1000);
+
+    function setVitalBar(el, val, baseClass = "") {
+      const clamped = Math.max(0, Math.min(100, Number(val) || 0));
+      el.style.width = `${clamped}%`;
+      el.className = "vital-fill" + (baseClass ? " " + baseClass : "");
+      if (baseClass !== "bat") {
+        if (clamped >= 90) el.className = "vital-fill crit";
+        else if (clamped >= 75) el.className = "vital-fill warn";
+      } else if (clamped <= 20) {
+        el.className = "vital-fill crit";
+      }
+    }
+
+    function updateSystemStats(stats) {
+      if (!stats || typeof stats !== "object") return;
+      if (typeof stats.cpu === "number") {
+        cpuVal.textContent = `${Math.round(stats.cpu)}%`;
+        setVitalBar(cpuBar, stats.cpu);
+      }
+      if (typeof stats.ram === "number") {
+        ramVal.textContent = `${Math.round(stats.ram)}%`;
+        setVitalBar(ramBar, stats.ram, "ram");
+      }
+      if (typeof stats.battery === "number") {
+        const bolt = stats.plugged ? " ⚡" : "";
+        batVal.textContent = `${Math.round(stats.battery)}%${bolt}`;
+        setVitalBar(batBar, stats.battery, "bat");
+      } else {
+        batVal.textContent = "AC / N/A";
+        batBar.style.width = "100%";
+        batBar.className = "vital-fill bat";
+      }
+    }
+
+    function formatProviderName(raw) {
+      const low = String(raw || "").toLowerCase();
+      if (low === "groq") return "Groq";
+      if (low === "ollama") return "Ollama";
+      if (low === "local") return "Local";
+      return raw || "--";
+    }
+
+    function updatePipelineMetrics(metrics) {
+      if (!metrics || typeof metrics !== "object") return;
+      if (typeof metrics.stt_ms === "number") {
+        metricStt.textContent = `${metrics.stt_ms} ms · ${formatProviderName(metrics.stt_provider)}`;
+      } else if (metrics.stt_provider) {
+        metricStt.textContent = formatProviderName(metrics.stt_provider);
+      }
+      if (metrics.llm_model || metrics.llm_provider) {
+        const model = metrics.llm_model ? String(metrics.llm_model).split("/").pop() : "";
+        const prov = formatProviderName(metrics.llm_provider);
+        metricLlm.textContent = model ? `${model} · ${prov}` : prov;
+      }
+      if (metrics.tts_provider) {
+        metricTts.textContent = metrics.tts_provider;
+      }
+    }
+
+    function updateMcpNodes(nodes) {
+      if (!Array.isArray(nodes)) return;
+      for (const node of nodes) {
+        const el = document.getElementById(`node-${node.id}`);
+        if (!el) continue;
+        el.classList.toggle("connected", Boolean(node.connected));
+      }
+    }
+
+    function setNodeActive(nodeId, isRunning) {
+      const el = document.getElementById(`node-${nodeId}`);
+      if (!el) return;
+      const cur = activeNodeCounts[nodeId] || 0;
+      const next = Math.max(0, cur + (isRunning ? 1 : -1));
+      activeNodeCounts[nodeId] = next;
+      el.classList.toggle("active", next > 0);
+    }
+
+    function renderToolFeed() {
+      toolFeed.innerHTML = "";
+      if (toolFeedEntries.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "feed-empty";
+        empty.textContent = "No tool calls yet";
+        toolFeed.appendChild(empty);
+        return;
+      }
+      for (const entry of toolFeedEntries) {
+        const row = document.createElement("div");
+        row.className = "feed-item";
+        const label = document.createElement("span");
+        label.className = "feed-label";
+        const shortTime = (entry.timestamp || "").slice(0, 5);
+        const timeSpan = document.createElement("span");
+        timeSpan.className = "feed-time";
+        timeSpan.textContent = `${shortTime} · `;
+        label.appendChild(timeSpan);
+        label.appendChild(document.createTextNode(entry.tool));
+        label.title = `${entry.timestamp} · ${entry.tool} (${entry.status})`;
+
+        const st = document.createElement("span");
+        st.className = `feed-status ${entry.status}`;
+        if (entry.status === "running") {
+          const sp = document.createElement("span");
+          sp.className = "feed-spinner";
+          st.appendChild(sp);
+        } else if (entry.status === "done") {
+          st.textContent = "✓";
+        } else {
+          st.textContent = "✕";
+        }
+
+        row.appendChild(label);
+        row.appendChild(st);
+        toolFeed.appendChild(row);
+      }
+    }
+
+    function handleToolActivity(msg) {
+      const tool = String(msg.tool || "tool");
+      const node = String(msg.node || "local");
+      const status = String(msg.status || "done");
+      const timestamp = String(msg.timestamp || "");
+
+      if (status === "running") {
+        setNodeActive(node, true);
+        toolFeedEntries.unshift({ tool, node, status, timestamp });
+        if (toolFeedEntries.length > 8) toolFeedEntries.length = 8;
+      } else {
+        setNodeActive(node, false);
+        const existing = toolFeedEntries.find((e) => e.tool === tool && e.status === "running");
+        if (existing) {
+          existing.status = status;
+          existing.timestamp = timestamp || existing.timestamp;
+        } else {
+          toolFeedEntries.unshift({ tool, node, status, timestamp });
+          if (toolFeedEntries.length > 8) toolFeedEntries.length = 8;
+        }
+      }
+      renderToolFeed();
+    }
+
+    function setQuickButtonsDisabled(disabled) {
+      for (const btn of quickButtons) {
+        btn.disabled = disabled;
+      }
+    }
+
+    for (const btn of quickButtons) {
+      btn.addEventListener("click", () => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        ensureAudioContext();
+        const prompt = btn.dataset.prompt || "";
+        const action = btn.dataset.action || "text";
+        if (!prompt) return;
+        stopPlayback();
+        appendMessage("user", prompt, { markUnread: false });
+        setCaption(prompt, { isUser: true });
+        if (action === "vision") {
+          setStatus("thinking", "Capturing screen...");
+          ws.send(JSON.stringify({ type: "look_at_screen", content: prompt }));
+        } else {
+          setStatus("thinking");
+          ws.send(JSON.stringify({ type: "text", content: prompt }));
+        }
+      });
+    }
 
     // App State
     let ws = null;
@@ -1800,6 +2469,7 @@
         screenBtn.disabled = false;
         sendBtn.disabled = false;
         llmModeSelect.disabled = false;
+        setQuickButtonsDisabled(false);
         updateWakeButton(false);
         setStatus("idle");
       });
@@ -1822,8 +2492,15 @@
               remoteTtsLevel = lvl;
               lastRemoteTtsAt = now;
             }
+          } else if (msg.type === "system_stats") {
+            updateSystemStats(msg);
+          } else if (msg.type === "pipeline_metrics") {
+            updatePipelineMetrics(msg);
+          } else if (msg.type === "tool_activity") {
+            handleToolActivity(msg);
           } else if (msg.type === "mcp_status") {
             updateMcpBadge(msg);
+            updateMcpNodes(msg.nodes);
           } else if (msg.type === "llm_status") {
             updateProviderBadge(msg.provider, msg);
             updateSttBadge(msg.last_stt_provider, msg.last_stt_latency_ms, msg);
@@ -1918,6 +2595,9 @@
         stopBtn.classList.remove("visible");
         sendBtn.disabled = true;
         llmModeSelect.disabled = true;
+        setQuickButtonsDisabled(true);
+        for (const k of Object.keys(activeNodeCounts)) delete activeNodeCounts[k];
+        document.querySelectorAll(".node-pill.active").forEach((el) => el.classList.remove("active"));
         isGenerating = false;
         activeJarvisBody = null;
         clearPendingApprovals();

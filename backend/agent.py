@@ -45,6 +45,20 @@ from backend.tools import (
 ApprovalHandler = Callable[[str, dict[str, Any]], bool]
 ProviderHandler = Callable[[str], None]
 StatusHandler = Callable[[str, str], None]
+ToolActivityHandler = Callable[[str, str, str], None]
+
+
+def _classify_tool_node(tool_name: str) -> str:
+    """Map a tool name to its HUD telemetry node id."""
+    if tool_name.startswith(("fs__", "filesystem__")) or tool_name == "list_files":
+        return "filesystem"
+    if tool_name.startswith("github__"):
+        return "github"
+    if tool_name.startswith("gmail__"):
+        return "gmail"
+    if tool_name in {"web_search", "search_web"}:
+        return "web_search"
+    return "local"
 
 llm_router = HybridLLMRouter()
 MODEL = llm_router.describe_active_model()
@@ -796,6 +810,7 @@ def ask_jarvis_stream(
     cancel_event: threading.Event | None = None,
     on_provider: ProviderHandler | None = None,
     on_status: StatusHandler | None = None,
+    on_tool_activity: ToolActivityHandler | None = None,
     use_vision: bool = False,
 ) -> str:
     """Route turns through HybridLLMRouter with tool calling, screen vision, streaming TTS, and cancellation."""
@@ -898,6 +913,7 @@ def ask_jarvis_stream(
                     else:
                         assert tool_args is not None
                         print(f"[Tool] Calling {tool_name}({tool_args})")
+                        tool_node = _classify_tool_node(tool_name)
                         if on_status is not None:
                             status_msg = (
                                 "Searching the web..."
@@ -905,6 +921,8 @@ def ask_jarvis_stream(
                                 else f"Calling {tool_name}..."
                             )
                             on_status(status_msg, "thinking")
+                        if on_tool_activity is not None:
+                            on_tool_activity(tool_name, tool_node, "running")
                         if mcp_manager.has_tool(tool_name):
                             if mcp_manager.requires_approval(tool_name) and not effective_handler(
                                 tool_name, tool_args
@@ -932,6 +950,13 @@ def ask_jarvis_stream(
                                     tool_result = f"Error executing '{tool_name}': {exc}"
 
                     tool_result = _truncate_tool_output(tool_result)
+                    if parse_error is None and on_tool_activity is not None:
+                        tool_status = (
+                            "error"
+                            if tool_result.startswith(("Error", "User cancelled", "Web search failed"))
+                            else "done"
+                        )
+                        on_tool_activity(tool_name, tool_node, tool_status)
                     logged_args = tool_args if parse_error is None else tc.function.arguments
                     preview = tool_result.replace("\r", "").replace("\n", "\\n")[:200]
                     print(f"[Tool Result] {tool_name}({logged_args}) -> {preview}")
