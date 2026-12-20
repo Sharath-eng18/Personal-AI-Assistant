@@ -15,11 +15,22 @@ import torch
 
 VAD_SAMPLE_RATE = 16000
 VAD_FRAME_SAMPLES = 512  # 32 ms per frame at 16 kHz (Silero VAD ONNX frame size)
+BARGE_IN_ENABLED_DEFAULT = False
 BARGE_IN_VAD_THRESHOLD = float(os.getenv("JARVIS_BARGE_IN_THRESHOLD", "0.65"))
 BARGE_IN_SPEECH_MS = int(os.getenv("JARVIS_BARGE_IN_SPEECH_MS", "300"))
-POST_BARGE_SILENCE_SECONDS = 1.5
-POST_BARGE_MAX_SECONDS = 12.0
-SILENCE_RMS_THRESHOLD = 0.015
+PREROLL_MS = 400
+PREROLL_FRAMES = math.ceil(PREROLL_MS / (VAD_FRAME_SAMPLES / VAD_SAMPLE_RATE * 1000))
+POST_BARGE_SILENCE_SECONDS = max(0.2, int(os.getenv("STT_SILENCE_MS", "600")) / 1000.0)
+POST_BARGE_MAX_SECONDS = 18.0
+SILENCE_RMS_THRESHOLD = float(os.getenv("STT_MIN_RMS", "0.008"))
+
+_TRUTHY = frozenset({"1", "true", "yes", "on"})
+
+
+def is_barge_in_enabled() -> bool:
+    """Return True only when BARGE_IN_ENABLED is explicitly enabled in env (default: false)."""
+    raw = os.getenv("BARGE_IN_ENABLED", "false").strip().lower()
+    return raw in _TRUTHY
 
 
 class BargeInMonitor:
@@ -88,9 +99,14 @@ class BargeInMonitor:
         stop_watching_event: threading.Event,
         on_barge_in: Callable[[], None] | None = None,
     ) -> np.ndarray | None:
-        """Listen via Silero VAD while Jarvis speaks; return interrupting audio if triggered."""
+        """Listen via Silero VAD while Jarvis speaks; disabled unless BARGE_IN_ENABLED=true."""
+        if not is_barge_in_enabled():
+            return None
+
         audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=200)
-        preroll: deque[np.ndarray] = deque(maxlen=max(12, self.required_speech_frames + 4))
+        preroll: deque[np.ndarray] = deque(
+            maxlen=max(PREROLL_FRAMES, self.required_speech_frames + 4)
+        )
 
         def _callback(
             indata: np.ndarray,

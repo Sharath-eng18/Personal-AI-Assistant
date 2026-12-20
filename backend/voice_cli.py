@@ -1,4 +1,4 @@
-"""Interactive voice CLI for Jarvis combining local STT, Ollama, and TTS."""
+"""Interactive voice CLI for Jarvis combining Hybrid STT, LLM router, and Kokoro TTS."""
 
 from pathlib import Path
 import sys
@@ -14,9 +14,9 @@ from backend.voice import VoiceEngine
 
 def main() -> None:
     """Run the push-to-talk Jarvis voice loop."""
-    print("Loading Jarvis voice models (faster-whisper + kokoro)...")
+    print("Loading Jarvis voice engine (Hybrid STT + Kokoro TTS)...")
     voice = VoiceEngine()
-    print(f"Jarvis Voice CLI ready (LLM: {MODEL}).")
+    print(f"Jarvis Voice CLI ready (LLM: {MODEL}, STT: {voice.stt_mode}).")
 
     while True:
         try:
@@ -33,7 +33,7 @@ def main() -> None:
 
         try:
             audio = voice.record_audio(wait_for_start=False)
-            transcript = voice.transcribe(audio)
+            transcript, stt_provider, stt_latency_ms = voice.transcribe_with_meta(audio)
         except Exception as exc:
             print(f"[Voice Input Error] {exc}")
             continue
@@ -42,7 +42,7 @@ def main() -> None:
             print("Didn't catch any speech. Please try again.")
             continue
 
-        print(f"You: {transcript}")
+        print(f"You: {transcript}  [STT: {stt_provider}, {stt_latency_ms} ms]")
 
         try:
             reply = ask_jarvis(transcript)

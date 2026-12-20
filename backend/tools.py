@@ -416,6 +416,47 @@ def play_on_youtube(query: str) -> str:
     return browser_manager.play_youtube(query)
 
 
+_WEB_SEARCH_MAX_CHARS = 1500
+
+
+def web_search(query: str, max_results: int = 5) -> str:
+    """Search the live web using DuckDuckGo and return concise Title | Snippet | URL lines.
+
+    Args:
+        query: Search query for live or up-to-date information.
+        max_results: Maximum number of search results to return (1-10).
+    """
+    clean_query = (query or "").strip()
+    if not clean_query:
+        return "Please provide a search query."
+
+    safe_max = max(1, min(10, int(max_results or 5)))
+    try:
+        from ddgs import DDGS
+
+        with DDGS() as ddgs:
+            results = list(ddgs.text(clean_query, max_results=safe_max) or [])
+    except Exception as exc:
+        return f"Web search failed: {exc}"
+
+    if not results:
+        return f"No web results found for '{clean_query}'."
+
+    lines: list[str] = []
+    for item in results:
+        title = str(item.get("title") or "").strip()
+        snippet = str(item.get("body") or item.get("snippet") or "").strip()
+        url = str(item.get("href") or item.get("url") or "").strip()
+        if len(snippet) > 220:
+            snippet = snippet[:220].rstrip() + "..."
+        lines.append(f"{title} | {snippet} | {url}")
+
+    output = "\n".join(lines)
+    if len(output) > _WEB_SEARCH_MAX_CHARS:
+        output = output[:_WEB_SEARCH_MAX_CHARS].rstrip() + "\n... [truncated]"
+    return output
+
+
 def search_web(query: str) -> str:
     """Search the web and return top page titles and snippets as plain text.
 
@@ -434,6 +475,41 @@ def control_browser_media(action: str) -> str:
     return browser_manager.browser_media_control(action)
 
 
+def look_at_screen(question: str = "What is on my screen right now?") -> str:
+    """Capture the user's primary screen and answer a visual question about it.
+
+    Args:
+        question: Question to answer about the current screen contents.
+    """
+    from backend.vision import capture_screen_base64
+
+    try:
+        image_b64 = capture_screen_base64()
+    except RuntimeError as exc:
+        return str(exc)
+
+    agent_mod = sys.modules.get("backend.agent")
+    router = getattr(agent_mod, "llm_router", None) if agent_mod is not None else None
+    if router is None:
+        from backend.llm_router import HybridLLMRouter
+
+        router = HybridLLMRouter()
+
+    prompt = (question or "").strip() or "What is on my screen right now?"
+    system_prompt = (
+        "You are Jarvis, a concise, helpful local AI assistant looking at the user's screen. "
+        "Reply in plain spoken English suitable for text-to-speech. "
+        "Do not use Markdown formatting, asterisks, bullet symbols, code fences, or emojis. "
+        "Be clear, direct, and concise."
+    )
+    reply, _provider = router.chat_vision(
+        prompt=prompt,
+        image_b64=image_b64,
+        system_prompt=system_prompt,
+    )
+    return reply
+
+
 TOOLS_REQUIRING_APPROVAL: set[str] = {
     "create_note",
 }
@@ -450,6 +526,8 @@ AVAILABLE_TOOLS: dict[str, Callable[..., str]] = {
     "create_note": create_note,
     "play_on_spotify": play_on_spotify,
     "play_on_youtube": play_on_youtube,
+    "web_search": web_search,
     "search_web": search_web,
     "control_browser_media": control_browser_media,
+    "look_at_screen": look_at_screen,
 }

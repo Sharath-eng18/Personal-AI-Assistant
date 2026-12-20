@@ -1,7 +1,7 @@
 ollama
 psutil
 faster-whisper
-kokoro>=0.9.4
+kokoro-onnx
 sounddevice
 soundfile
 numpy
@@ -15,3 +15,7 @@ playwright
 silero-vad
 openai
 python-dotenv
+mss
+Pillow
+mcp
+ddgs

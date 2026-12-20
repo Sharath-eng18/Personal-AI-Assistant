@@ -5,3 +5,4 @@ __pycache__/
 data/
 data/browser_profile/
 *.db
+models/

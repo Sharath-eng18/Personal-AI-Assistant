@@ -1,0 +1,44 @@
+{
+  "servers": {
+    "filesystem": {
+      "enabled": true,
+      "prefix": "fs",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem"],
+      "allowed_dirs_env": "MCP_ALLOWED_DIRS"
+    },
+    "github": {
+      "enabled": true,
+      "prefix": "github",
+      "transport": "streamable_http",
+      "url": "https://api.githubcopilot.com/mcp/readonly",
+      "pat_env": "GITHUB_PAT",
+      "toolsets_env": "GITHUB_MCP_TOOLSETS",
+      "readonly_env": "GITHUB_MCP_READONLY",
+      "tools_env": "GITHUB_MCP_TOOLS",
+      "headers": {
+        "X-MCP-Toolsets": "repos,issues",
+        "X-MCP-Readonly": "true",
+        "X-MCP-Tools": "search_repositories,get_file_contents,list_commits,list_issues,issue_read,list_pull_requests,get_me"
+      },
+      "allowed_tools": [
+        "search_repositories",
+        "get_file_contents",
+        "list_commits",
+        "list_issues",
+        "issue_read",
+        "list_pull_requests",
+        "get_me"
+      ]
+    },
+    "gmail": {
+      "enabled": false,
+      "prefix": "gmail",
+      "transport": "stdio",
+      "enabled_env": "GMAIL_MCP_ENABLED",
+      "command": "npx",
+      "args": ["-y", "@gongrzhe/server-gmail-autoauth-mcp"]
+    }
+  }
+}

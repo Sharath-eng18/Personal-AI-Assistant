@@ -2,6 +2,7 @@
 
 import inspect
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -14,12 +15,15 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from backend.llm_router import HybridLLMRouter
+from backend.mcp_manager import mcp_manager
 from backend.memory import (
     get_all_facts,
     get_recent_messages,
     init_db,
     save_message,
 )
+from backend.vision import capture_screen_base64
+import emoji
 from backend.tools import (
     AVAILABLE_TOOLS,
     TOOLS_REQUIRING_APPROVAL,
@@ -35,16 +39,18 @@ from backend.tools import (
     play_on_spotify,
     play_on_youtube,
     remember_fact,
-    search_web,
+    web_search,
 )
 
 ApprovalHandler = Callable[[str, dict[str, Any]], bool]
 ProviderHandler = Callable[[str], None]
+StatusHandler = Callable[[str, str], None]
 
 llm_router = HybridLLMRouter()
 MODEL = llm_router.describe_active_model()
 MAX_ITERATIONS = 5
-HISTORY_LIMIT = 12
+HISTORY_LIMIT = 6
+MAX_TOOL_OUTPUT_CHARS = 1500
 
 _ABBREVIATIONS = frozenset(
     {
@@ -75,21 +81,74 @@ BASE_SYSTEM_PROMPT = (
     "stats, workspace file listings, to remember, forget, or list user facts, "
     "to open websites, launch installed apps, create notes, play music/videos "
     "on Spotify or YouTube, control browser media playback, or search the web. "
+    "When MCP tools are provided: use fs__* tools to read, search, list, create, "
+    "edit, move, or delete files and folders in allowed user directories (such as "
+    "Projects), whereas list_files only lists inside the jarvis-local workspace; "
+    "use github__* tools for GitHub repositories, issues, pull requests, and commits; "
+    "and use gmail__* tools for Gmail messages. "
+    "Never print tool/function call code blocks or explain how to call a tool—always invoke the tool directly using tool calling. "
     "When asked to play a song, music, or video on Spotify or YouTube, always call "
     "play_on_spotify or play_on_youtube directly and never tell the user to search "
-    "or play it manually. Answer clearly and accurately based on tool outputs."
+    "or play it manually. "
+    "If you do not know the answer, are unsure of a fact, or the user asks about "
+    "current events, live scores, weather, prices, news, or anything recent, ALWAYS "
+    "call web_search immediately before answering. Never guess and never say you "
+    "don't have internet access. "
+    "Answer clearly and accurately based on tool outputs."
 )
 
 _POST_TOOL_SYSTEM_INSTRUCTION = (
-    "The requested tool has already finished executing and its result is provided above. "
-    "The tool is done; do not call any tools or output any tool call. "
-    "Reply in plain text (plain spoken English) based on the tool result."
+    "You are Jarvis, a concise local AI assistant. "
+    "The tool step is already finished. Do not call any tools, do not emit tool-call syntax or code blocks, "
+    "do not include raw URLs, and reply concisely in plain spoken English with no Markdown, asterisks, bullets, or emojis."
 )
 
 _NO_TOOLS_SYSTEM_INSTRUCTION = (
-    "No tools are available for this turn. "
-    "Do not call any tools or output any tool call. "
-    "Reply directly in plain text (plain spoken English)."
+    "You are Jarvis, a concise local AI assistant. "
+    "No tools are available for this turn. Do not call any tools, do not emit tool-call syntax or code blocks, "
+    "and reply directly in plain spoken English with no Markdown, asterisks, bullets, or emojis."
+)
+
+VISION_SYSTEM_PROMPT = (
+    "You are Jarvis, a concise, helpful local AI assistant looking at the user's current screen. "
+    "Reply in plain spoken English suitable for text-to-speech. "
+    "Do not use Markdown formatting, asterisks, bullet symbols, code fences, or emojis. "
+    "Summarize errors, code, or page contents clearly and briefly in a few natural sentences."
+)
+
+_VISION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\b(?:on|from)\s+(?:my\s+|the\s+)?(?:screen|monitor|display)\b"),
+    re.compile(
+        r"\b(?:look|glance|peek)\s+at\s+(?:my\s+|the\s+)?(?:screen|monitor|display|window|page|webpage|terminal)\b"
+    ),
+    re.compile(
+        r"\b(?:see|check|inspect|read|describe|explain|analyze|analyse|summarize|summarise)\s+(?:my\s+|the\s+)?(?:screen|monitor|display)\b"
+    ),
+    re.compile(r"\bwhat\s+(?:am\s+i|i(?:'m|\s+am))\s+(?:looking|staring|viewing)\s+at\b"),
+    re.compile(
+        r"\b(?:read|explain|fix|debug|analyze|analyse|summarize|summarise)\s+(?:this|that|the)\s+(?:error|bug|warning|exception|traceback|stack\s*trace|dialog|popup|webpage|page)\b"
+    ),
+    re.compile(r"\b(?:take\s+a\s+)?screenshot\b"),
+)
+
+_SPEECH_FENCED_CODE_RE = re.compile(r"```[\s\S]*?```")
+_SPEECH_MARKDOWN_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)\s]+)\)")
+_SPEECH_MARKDOWN_OTHER_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_SPEECH_RAW_URL_RE = re.compile(r"https?://[^\s<>()]+")
+_SPEECH_LIST_DASH_RE = re.compile(r"(?m)^\s*[-+]\s+")
+_SPEECH_MARKDOWN_CHARS_RE = re.compile(
+    r"[*_~`#>\uff0a\u2217\u204e\u2731\u2022\u2023\u25e6\u25aa\u25ab\u25b8\u25ba\u00b7]+"
+)
+_SPEECH_WHITESPACE_RE = re.compile(r"\s+")
+_SPEECH_DEV_ABBREVS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bPRs\b", re.IGNORECASE), "pull requests"),
+    (re.compile(r"\bPR\b", re.IGNORECASE), "pull request"),
+    (re.compile(r"\bAPIs\b", re.IGNORECASE), "A P Is"),
+    (re.compile(r"\bAPI\b", re.IGNORECASE), "A P I"),
+    (re.compile(r"\bCPU\b", re.IGNORECASE), "C P U"),
+    (re.compile(r"\bGPU\b", re.IGNORECASE), "G P U"),
+    (re.compile(r"\bURLs\b", re.IGNORECASE), "U R Ls"),
+    (re.compile(r"\bURL\b", re.IGNORECASE), "U R L"),
 )
 
 _TOOL_ROUTES: tuple[tuple[tuple[str, ...], tuple[Callable[..., str], ...]], ...] = (
@@ -147,7 +206,7 @@ _TOOL_ROUTES: tuple[tuple[tuple[str, ...], tuple[Callable[..., str], ...]], ...]
             "resume",
             "next song",
         ),
-        (play_on_spotify, play_on_youtube, search_web, control_browser_media),
+        (play_on_spotify, play_on_youtube, web_search, control_browser_media),
     ),
 )
 
@@ -252,10 +311,12 @@ _TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
 
 
 class SentenceSplitter:
-    """Buffers streamed tokens and emits complete sentences for low-latency TTS."""
+    """Buffers streamed tokens and emits sentences/clauses for low-latency TTS."""
 
-    def __init__(self) -> None:
+    def __init__(self, first_clause_min_chars: int = 60) -> None:
         self._buffer = ""
+        self._emitted_any = False
+        self._first_clause_min_chars = first_clause_min_chars
 
     @staticmethod
     def _is_non_terminal_period(before_dot_plus_dot: str) -> bool:
@@ -267,7 +328,7 @@ class SentenceSplitter:
         return False
 
     def feed(self, token: str) -> list[str]:
-        """Append a token and return any complete sentences ready for synthesis."""
+        """Append a token and return any complete sentences/clauses ready for synthesis."""
         if not token:
             return []
 
@@ -282,12 +343,29 @@ class SentenceSplitter:
             self._buffer = self._buffer[split_idx:].lstrip()
             if chunk:
                 sentences.append(chunk)
+                self._emitted_any = True
 
         return sentences
 
     def _find_boundary(self, text: str) -> int | None:
+        # Hold back splitting inside a triple-backtick code block so clean_for_speech
+        # replaces the whole fenced block with one spoken placeholder.
+        open_fence = text.find("```")
+        close_fence_end = -1
+        if open_fence != -1:
+            close_fence = text.find("```", open_fence + 3)
+            if close_fence == -1:
+                if open_fence == 0:
+                    return None
+                text = text[:open_fence]
+            else:
+                close_fence_end = close_fence + 3
+
         length = len(text)
         for idx, ch in enumerate(text):
+            if close_fence_end != -1 and open_fence <= idx < close_fence_end:
+                continue
+
             if ch == "\n":
                 if text[:idx].strip():
                     return idx + 1
@@ -299,6 +377,16 @@ class SentenceSplitter:
                 if ch == "." and self._is_non_terminal_period(text[: idx + 1]):
                     continue
                 return idx + 1
+
+            # Flush early on first comma/semicolon clause once > 60 chars for minimal TTFA
+            if (
+                not self._emitted_any
+                and ch in ",;"
+                and idx >= self._first_clause_min_chars
+                and idx + 1 < length
+                and text[idx + 1].isspace()
+            ):
+                return idx + 1
         return None
 
     def flush(self) -> str | None:
@@ -308,14 +396,74 @@ class SentenceSplitter:
         return remaining or None
 
 
-def build_system_prompt() -> str:
-    """Build the Jarvis system prompt with any saved SQLite user facts appended."""
-    facts = get_all_facts()
-    if not facts:
-        return BASE_SYSTEM_PROMPT
+def _get_github_username() -> str:
+    """Return the configured GITHUB_USERNAME env var if set and non-placeholder."""
+    value = os.getenv("GITHUB_USERNAME", "").strip()
+    lowered = value.lower()
+    if not value or lowered.startswith("your_") or lowered.endswith("_here"):
+        return ""
+    return value
 
-    facts_summary = ", ".join(f"{key}: {value}" for key, value in facts.items())
-    return f"{BASE_SYSTEM_PROMPT} Known user facts: {facts_summary}"
+
+def _get_mcp_allowed_dirs() -> list[str]:
+    """Return configured MCP_ALLOWED_DIRS normalized with forward slashes."""
+    raw = os.getenv("MCP_ALLOWED_DIRS", "").strip()
+    if not raw:
+        return []
+    sep = ";" if ";" in raw else ("," if "," in raw else None)
+    items = raw.split(sep) if sep else [raw]
+    return [
+        item.strip().strip('"').strip("'").replace("\\", "/")
+        for item in items
+        if item.strip().strip('"').strip("'")
+    ]
+
+
+def _is_filesystem_mcp_connected() -> bool:
+    """Return True when the filesystem MCP server exposes fs__ tools."""
+    return bool(mcp_manager.get_openai_tools(prefixes={"fs", "filesystem"}))
+
+
+def build_system_prompt() -> str:
+    """Build the Jarvis system prompt with MCP allowed paths, GitHub username, and saved user facts."""
+    parts = [BASE_SYSTEM_PROMPT]
+
+    allowed_dirs = _get_mcp_allowed_dirs()
+    if allowed_dirs:
+        dirs_text = ", ".join(allowed_dirs)
+        parts.append(
+            f"Allowed Filesystem MCP root path(s): {dirs_text}. "
+            "When asked about local files or folders (like 'my Projects directory'), "
+            "ALWAYS call fs__list_directory with the exact allowed path "
+            "(or call fs__list_allowed_directories first if unsure). "
+            "Never guess or invent folder names."
+        )
+    else:
+        parts.append(
+            "When asked about local files or folders (like 'my Projects directory'), "
+            "ALWAYS call fs__list_directory with the exact allowed path "
+            "(or call fs__list_allowed_directories first if unsure). "
+            "Never guess or invent folder names."
+        )
+
+    github_username = _get_github_username()
+    if github_username:
+        parts.append(
+            "When the user asks about their own GitHub repositories, immediately call "
+            f'github__search_repositories using query="user:{github_username}".'
+        )
+    else:
+        parts.append(
+            "When the user asks about their own GitHub repositories, GITHUB_USERNAME is not set, "
+            "so ask the user for their GitHub username before calling github__search_repositories."
+        )
+
+    facts = get_all_facts()
+    if facts:
+        facts_summary = ", ".join(f"{key}: {value}" for key, value in facts.items())
+        parts.append(f"Known user facts: {facts_summary}")
+
+    return " ".join(parts)
 
 
 def select_tools(user_input: str) -> list[Callable[..., str]]:
@@ -344,6 +492,85 @@ def select_tools(user_input: str) -> list[Callable[..., str]]:
                     selected.append(tool)
 
     return selected
+
+
+_MCP_INTENT_PATTERNS: tuple[tuple[tuple[str, ...], re.Pattern[str]], ...] = (
+    (
+        ("github",),
+        re.compile(
+            r"\b(?:github|repos?|repositor(?:y|ies)|issues?|pull\s+requests?|prs?|commits?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("gmail",),
+        re.compile(
+            r"\b(?:emails?|gmail|mail|inbox|unread|send)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        ("fs", "filesystem"),
+        re.compile(
+            r"\b(?:files?|folders?|director(?:y|ies)|read|write|code|projects?)\b|[a-zA-Z]:\\",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+
+def _truncate_tool_output(text: str, limit: int = MAX_TOOL_OUTPUT_CHARS) -> str:
+    """Truncate a single tool output so it stays well within Groq's TPM budget."""
+    raw = str(text)
+    if len(raw) <= limit:
+        return raw
+    return raw[:limit].rstrip() + "\n... [truncated]"
+
+
+def _build_post_tool_stream_messages(
+    user_input: str,
+    history: list[dict[str, Any]],
+    executed_tool_results: list[tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """Build plain-text messages (no tool_calls or role='tool') for final streaming."""
+    clean_history = _strip_tool_history(history)[-HISTORY_LIMIT:]
+    lines = [f'User asked: "{user_input}"']
+    for tool_name, tool_result in executed_tool_results:
+        lines.append(f"Tool result ({tool_name}): {_truncate_tool_output(tool_result)}")
+    lines.append("Reply concisely in plain spoken text.")
+    return [
+        {"role": "system", "content": _POST_TOOL_SYSTEM_INSTRUCTION},
+        *clean_history,
+        {"role": "user", "content": "\n".join(lines)},
+    ]
+
+
+def select_mcp_tools(user_input: str) -> list[dict[str, Any]]:
+    """Select only relevant connected MCP tools to keep token usage well below 8,000 TPM."""
+    if not user_input.strip():
+        return []
+
+    lowered = user_input.lower()
+    if "spotify" in lowered or "youtube" in lowered:
+        return []
+
+    matched_prefixes: set[str] = set()
+    for prefixes, pattern in _MCP_INTENT_PATTERNS:
+        if pattern.search(user_input):
+            matched_prefixes.update(prefixes)
+
+    # Match bare "list" for filesystem only when not already asking about GitHub or Gmail.
+    if (
+        "github" not in matched_prefixes
+        and "gmail" not in matched_prefixes
+        and re.search(r"\blist\b", user_input, re.IGNORECASE)
+    ):
+        matched_prefixes.update(("fs", "filesystem"))
+
+    if not matched_prefixes:
+        return []
+
+    return mcp_manager.get_openai_tools(prefixes=matched_prefixes)
 
 
 def _cli_approval_handler(tool_name: str, tool_args: dict[str, Any]) -> bool:
@@ -421,6 +648,146 @@ def _emit_text_with_splitter(
             on_sentence(trailing)
 
 
+def is_vision_query(user_input: str) -> bool:
+    """Return True when the user prompt asks Jarvis to inspect the current screen."""
+    lowered = user_input.strip().lower()
+    if not lowered:
+        return False
+    return any(pattern.search(lowered) for pattern in _VISION_PATTERNS)
+
+
+def _clean_for_speech(text: str) -> str:
+    """Delegate to backend.voice.clean_for_speech when loaded, avoiding heavy imports."""
+    voice_mod = sys.modules.get("backend.voice")
+    if voice_mod is not None and hasattr(voice_mod, "clean_for_speech"):
+        return voice_mod.clean_for_speech(text)
+    from urllib.parse import urlparse
+
+    code_mentioned = False
+
+    def _replace_code(_m: re.Match[str]) -> str:
+        nonlocal code_mentioned
+        if not code_mentioned:
+            code_mentioned = True
+            return " I've put the code in the chat. "
+        return " "
+
+    def _domain(url: str) -> str:
+        bare = url.rstrip(".,;:!?")
+        tail = url[len(bare) :]
+        host = (urlparse(bare).netloc or "").lower()
+        if host.startswith("www."):
+            host = host[4:]
+        return f"a link to {host}{tail}" if host else f"a link{tail}"
+
+    cleaned = emoji.replace_emoji(text, replace="")
+    cleaned = _SPEECH_FENCED_CODE_RE.sub(_replace_code, cleaned)
+    cleaned = _SPEECH_MARKDOWN_LINK_RE.sub(
+        lambda m: f"{m.group(1)} ({_domain(m.group(2))})", cleaned
+    )
+    cleaned = _SPEECH_MARKDOWN_OTHER_LINK_RE.sub(r"\1", cleaned)
+    cleaned = _SPEECH_RAW_URL_RE.sub(lambda m: _domain(m.group(0)), cleaned)
+    cleaned = _SPEECH_LIST_DASH_RE.sub(" ", cleaned)
+    cleaned = _SPEECH_MARKDOWN_CHARS_RE.sub("", cleaned)
+    for pat, spoken in _SPEECH_DEV_ABBREVS:
+        cleaned = pat.sub(spoken, cleaned)
+    return _SPEECH_WHITESPACE_RE.sub(" ", cleaned).strip()
+
+
+def _handle_vision_turn(
+    user_input: str,
+    history: list[dict[str, Any]],
+    on_token: Callable[[str], None] | None = None,
+    on_sentence: Callable[[str], None] | None = None,
+    cancel_event: threading.Event | None = None,
+    on_provider: ProviderHandler | None = None,
+    on_status: StatusHandler | None = None,
+) -> str:
+    """Capture the screen on demand and stream a multimodal spoken reply."""
+    emitted_provider: str | None = None
+
+    def _emit_provider(provider: str) -> None:
+        nonlocal emitted_provider
+        if provider and provider != emitted_provider:
+            emitted_provider = provider
+            if on_provider is not None:
+                on_provider(provider)
+
+    if cancel_event is not None and cancel_event.is_set():
+        return _save_interrupted_turn(user_input, "")
+
+    if on_status is not None:
+        on_status("Capturing screen...", "thinking")
+
+    try:
+        image_b64 = capture_screen_base64()
+    except RuntimeError as exc:
+        error_msg = _clean_for_speech(str(exc)) or "I could not capture your screen."
+        splitter = SentenceSplitter()
+        _emit_text_with_splitter(error_msg, splitter, on_token, on_sentence)
+        save_message("user", user_input)
+        save_message("assistant", error_msg)
+        return error_msg
+
+    if cancel_event is not None and cancel_event.is_set():
+        return _save_interrupted_turn(user_input, "")
+
+    if on_status is not None:
+        on_status("Analyzing screen...", "thinking")
+
+    facts = get_all_facts()
+    system_prompt = VISION_SYSTEM_PROMPT
+    if facts:
+        facts_summary = ", ".join(f"{key}: {value}" for key, value in facts.items())
+        system_prompt = f"{VISION_SYSTEM_PROMPT} Known user facts: {facts_summary}"
+
+    splitter = SentenceSplitter()
+    collected_content = ""
+    stream = llm_router.chat_vision_stream(
+        prompt=user_input,
+        image_b64=image_b64,
+        history=history,
+        system_prompt=system_prompt,
+    )
+    try:
+        for token, provider in stream:
+            _emit_provider(provider)
+            if cancel_event is not None and cancel_event.is_set():
+                _close_stream(stream)
+                return _save_interrupted_turn(
+                    user_input, _clean_for_speech(collected_content)
+                )
+
+            if not token:
+                continue
+
+            collected_content += token
+            if on_token is not None:
+                on_token(token)
+            if on_sentence is not None:
+                for sentence in splitter.feed(token):
+                    cleaned_sentence = _clean_for_speech(sentence)
+                    if cleaned_sentence:
+                        on_sentence(cleaned_sentence)
+    finally:
+        _close_stream(stream)
+
+    if cancel_event is not None and cancel_event.is_set():
+        return _save_interrupted_turn(user_input, _clean_for_speech(collected_content))
+
+    trailing = splitter.flush()
+    if trailing and on_sentence is not None:
+        cleaned_trailing = _clean_for_speech(trailing)
+        if cleaned_trailing:
+            on_sentence(cleaned_trailing)
+
+    reply = _clean_for_speech(collected_content)
+    # Persist only the text prompt and text reply — never the raw base64 screenshot.
+    save_message("user", user_input)
+    save_message("assistant", reply)
+    return reply
+
+
 def ask_jarvis_stream(
     user_input: str,
     approval_handler: ApprovalHandler | None = None,
@@ -428,8 +795,10 @@ def ask_jarvis_stream(
     on_sentence: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
     on_provider: ProviderHandler | None = None,
+    on_status: StatusHandler | None = None,
+    use_vision: bool = False,
 ) -> str:
-    """Route turns through HybridLLMRouter with tool calling, streaming TTS, and cancellation."""
+    """Route turns through HybridLLMRouter with tool calling, screen vision, streaming TTS, and cancellation."""
     effective_handler = approval_handler or _cli_approval_handler
     history = _strip_tool_history(
         [
@@ -437,14 +806,43 @@ def ask_jarvis_stream(
             for msg in get_recent_messages(limit=HISTORY_LIMIT)
         ]
     )
+
+    if use_vision or is_vision_query(user_input):
+        return _handle_vision_turn(
+            user_input=user_input,
+            history=history,
+            on_token=on_token,
+            on_sentence=on_sentence,
+            cancel_event=cancel_event,
+            on_provider=on_provider,
+            on_status=on_status,
+        )
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": build_system_prompt()},
         *history,
         {"role": "user", "content": user_input},
     ]
     selected_tools = select_tools(user_input)
-    tool_schemas = [_TOOL_SCHEMAS[fn.__name__] for fn in selected_tools]
+    fs_mcp_connected = _is_filesystem_mcp_connected()
+    tool_schemas = [
+        _TOOL_SCHEMAS[fn.__name__]
+        for fn in selected_tools
+        if not (fs_mcp_connected and fn.__name__ == "list_files")
+    ]
+    seen_names = {schema["function"]["name"] for schema in tool_schemas}
+    # Always attach read-only web_search so Jarvis can look up unknown or live info on any turn.
+    if "web_search" not in seen_names:
+        tool_schemas.append(_TOOL_SCHEMAS["web_search"])
+        seen_names.add("web_search")
+    for mcp_schema in select_mcp_tools(user_input):
+        mcp_name = mcp_schema["function"]["name"]
+        if mcp_name not in seen_names:
+            tool_schemas.append(mcp_schema)
+            seen_names.add(mcp_name)
+    attached_names = [schema["function"]["name"] for schema in tool_schemas]
+    print(f"[Tools] Attached {len(attached_names)} tool(s): {attached_names}")
     tool_phase_done = False
+    executed_tool_results: list[tuple[str, str]] = []
     emitted_provider: str | None = None
 
     def _emit_provider(provider: str) -> None:
@@ -500,30 +898,52 @@ def ask_jarvis_stream(
                     else:
                         assert tool_args is not None
                         print(f"[Tool] Calling {tool_name}({tool_args})")
-                        tool_fn = AVAILABLE_TOOLS.get(tool_name)
-                        if tool_fn is None:
-                            tool_result = f"Error: Unknown tool '{tool_name}'."
-                        elif tool_name in TOOLS_REQUIRING_APPROVAL and not effective_handler(
-                            tool_name, tool_args
-                        ):
-                            tool_result = "User cancelled this action."
+                        if on_status is not None:
+                            status_msg = (
+                                "Searching the web..."
+                                if tool_name == "web_search"
+                                else f"Calling {tool_name}..."
+                            )
+                            on_status(status_msg, "thinking")
+                        if mcp_manager.has_tool(tool_name):
+                            if mcp_manager.requires_approval(tool_name) and not effective_handler(
+                                tool_name, tool_args
+                            ):
+                                tool_result = "User cancelled this action."
+                            else:
+                                try:
+                                    tool_result = str(
+                                        mcp_manager.call_tool_sync(tool_name, tool_args)
+                                    )
+                                except Exception as exc:
+                                    tool_result = f"Error executing '{tool_name}': {exc}"
                         else:
-                            try:
-                                tool_result = str(tool_fn(**tool_args))
-                            except Exception as exc:
-                                tool_result = f"Error executing '{tool_name}': {exc}"
+                            tool_fn = AVAILABLE_TOOLS.get(tool_name)
+                            if tool_fn is None:
+                                tool_result = f"Error: Unknown tool '{tool_name}'."
+                            elif tool_name in TOOLS_REQUIRING_APPROVAL and not effective_handler(
+                                tool_name, tool_args
+                            ):
+                                tool_result = "User cancelled this action."
+                            else:
+                                try:
+                                    tool_result = str(tool_fn(**tool_args))
+                                except Exception as exc:
+                                    tool_result = f"Error executing '{tool_name}': {exc}"
 
+                    tool_result = _truncate_tool_output(tool_result)
+                    logged_args = tool_args if parse_error is None else tc.function.arguments
+                    preview = tool_result.replace("\r", "").replace("\n", "\\n")[:200]
+                    print(f"[Tool Result] {tool_name}({logged_args}) -> {preview}")
+                    executed_tool_results.append((tool_name, tool_result))
                     messages.append(
                         {
                             "role": "tool",
                             "tool_call_id": tc.id,
-                            "content": str(tool_result),
+                            "content": tool_result,
                         }
                     )
 
-                messages.append(
-                    {"role": "system", "content": _POST_TOOL_SYSTEM_INSTRUCTION}
-                )
                 tool_phase_done = True
                 continue
 
@@ -533,13 +953,18 @@ def ask_jarvis_stream(
             save_message("assistant", content)
             return content
 
-        # Pure conversational turn or post-tool follow-up: stream tokens for low-latency TTS
+        # Pure conversational turn or post-tool follow-up: stream plain text without tool metadata
         if tool_phase_done:
-            stream_messages = messages
+            stream_messages = _build_post_tool_stream_messages(
+                user_input=user_input,
+                history=history,
+                executed_tool_results=executed_tool_results,
+            )
         else:
             stream_messages = [
-                *_strip_tool_history(messages),
                 {"role": "system", "content": _NO_TOOLS_SYSTEM_INSTRUCTION},
+                *_strip_tool_history(history)[-HISTORY_LIMIT:],
+                {"role": "user", "content": user_input},
             ]
         splitter = SentenceSplitter()
         collected_content = ""
@@ -591,9 +1016,14 @@ def ask_jarvis_stream(
 def ask_jarvis(
     user_input: str,
     approval_handler: ApprovalHandler | None = None,
+    use_vision: bool = False,
 ) -> str:
-    """Send user input through HybridLLMRouter, execute tools, and return the final answer."""
-    return ask_jarvis_stream(user_input, approval_handler=approval_handler)
+    """Send user input through HybridLLMRouter, execute tools or vision, and return the final answer."""
+    return ask_jarvis_stream(
+        user_input,
+        approval_handler=approval_handler,
+        use_vision=use_vision,
+    )
 
 
 if __name__ == "__main__":
@@ -619,6 +1049,7 @@ if __name__ == "__main__":
                 user_text,
                 on_token=lambda tok: print(tok, end="", flush=True),
                 on_provider=lambda p: active_provider.append(p),
+                on_status=lambda msg, _state: print(f"[{msg}] ", end="", flush=True),
             )
             tag = f" [{active_provider[-1]}]" if active_provider else ""
             print(tag)

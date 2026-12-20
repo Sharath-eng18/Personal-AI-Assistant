@@ -1,4 +1,4 @@
-"""Standalone hands-free CLI for Jarvis with streaming TTS and Silero VAD barge-in."""
+"""Standalone hands-free CLI for Jarvis with strict turn-based TTS (optional barge-in)."""
 
 from pathlib import Path
 import queue
@@ -13,7 +13,7 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from backend.agent import MODEL, ask_jarvis_stream
-from backend.barge_in import BargeInMonitor
+from backend.barge_in import BargeInMonitor, is_barge_in_enabled
 from backend.voice import VoiceEngine
 from backend.wake_word import WakeWordListener
 
@@ -22,45 +22,50 @@ def _handle_conversation_loop(
     initial_audio: np.ndarray,
     voice: VoiceEngine,
     listener: WakeWordListener,
-    barge_in: BargeInMonitor,
+    barge_in: BargeInMonitor | None,
 ) -> None:
-    """Process the woken utterance and any follow-up barge-in interruptions."""
+    """Strict Listen -> Think -> Speak Completely loop (barge-in only when enabled)."""
     pending_audio: np.ndarray | None = initial_audio
 
     while pending_audio is not None and pending_audio.size > 0 and not listener.stop_event.is_set():
-        transcript = voice.transcribe(pending_audio)
+        # Lock wake-word/mic listening during Thinking (STT + LLM + tools) and Speaking.
+        listener.pause()
+        transcript, stt_provider, stt_latency_ms = voice.transcribe_with_meta(pending_audio)
         pending_audio = None
         if not transcript:
             print("(No speech detected. Resuming wake-word listener.)")
             break
 
-        print(f"You: {transcript}")
+        print(f"You: {transcript}  [STT: {stt_provider}, {stt_latency_ms} ms]")
         cancel_event = threading.Event()
         stop_vad_event = threading.Event()
         sentence_queue: queue.Queue[str | None] = queue.Queue()
         barge_result: list[np.ndarray | None] = [None]
 
-        def _vad_worker() -> None:
-            barge_result[0] = barge_in.watch_during_playback(
-                cancel_event=cancel_event,
-                stop_watching_event=stop_vad_event,
-                on_barge_in=lambda: print("\n[Barge-In] Interrupted! Listening..."),
+        vad_thread: threading.Thread | None = None
+        if barge_in is not None and is_barge_in_enabled():
+            def _vad_worker() -> None:
+                barge_result[0] = barge_in.watch_during_playback(
+                    cancel_event=cancel_event,
+                    stop_watching_event=stop_vad_event,
+                    on_barge_in=lambda: print("\n[Barge-In] Interrupted! Listening..."),
+                )
+
+            vad_thread = threading.Thread(
+                target=_vad_worker,
+                name="jarvis-cli-vad",
+                daemon=True,
             )
 
-        listener.pause()
         tts_thread = threading.Thread(
             target=voice.speak_stream,
             args=(sentence_queue, cancel_event),
             name="jarvis-cli-tts",
             daemon=True,
         )
-        vad_thread = threading.Thread(
-            target=_vad_worker,
-            name="jarvis-cli-vad",
-            daemon=True,
-        )
         tts_thread.start()
-        vad_thread.start()
+        if vad_thread is not None:
+            vad_thread.start()
 
         print("Jarvis: ", end="", flush=True)
         try:
@@ -75,25 +80,37 @@ def _handle_conversation_loop(
             cancel_event.set()
         finally:
             sentence_queue.put(None)
+            # Wait for every queued TTS sentence to finish playing (+ 300ms cooldown in speak_stream).
             tts_thread.join()
             stop_vad_event.set()
-            vad_thread.join()
+            if vad_thread is not None:
+                vad_thread.join()
             print()
 
-        if cancel_event.is_set() and barge_result[0] is not None and barge_result[0].size > 0:
+        if (
+            is_barge_in_enabled()
+            and cancel_event.is_set()
+            and barge_result[0] is not None
+            and barge_result[0].size > 0
+        ):
             pending_audio = barge_result[0]
 
 
 def main() -> None:
     """Run the hands-free wake-word loop until interrupted."""
-    print("Loading Jarvis voice, wake-word, and Silero VAD models...")
+    barge_enabled = is_barge_in_enabled()
+    print("Loading Jarvis voice and wake-word models...")
     voice = VoiceEngine()
     listener = WakeWordListener()
-    barge_in = BargeInMonitor()
+    barge_in = BargeInMonitor() if barge_enabled else None
+    mode_note = (
+        "speak anytime during replies to interrupt"
+        if barge_enabled
+        else "strict turn-based mode (BARGE_IN_ENABLED=false)"
+    )
     print(
         f'Jarvis Hands-Free CLI ready (LLM: {MODEL}). '
-        'Say "Hey Jarvis" to start, speak anytime during replies to interrupt, '
-        'or press Ctrl+C to quit.'
+        f'Say "Hey Jarvis" to start ({mode_note}), or press Ctrl+C to quit.'
     )
 
     try:

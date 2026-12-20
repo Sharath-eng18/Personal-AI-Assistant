@@ -19,10 +19,11 @@ if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
 from backend.agent import ApprovalHandler, ask_jarvis_stream, llm_router
-from backend.barge_in import BargeInMonitor
+from backend.barge_in import BargeInMonitor, is_barge_in_enabled
 from backend.browser import browser_manager
+from backend.mcp_manager import mcp_manager
 from backend.memory import clear_messages, get_recent_messages, init_db
-from backend.voice import TTS_SAMPLE_RATE, VoiceEngine
+from backend.voice import POST_SPEECH_COOLDOWN_SECONDS, TTS_SAMPLE_RATE, VoiceEngine
 from backend.wake_word import WakeWordListener
 
 WEB_INDEX_PATH = _PROJECT_ROOT / "web" / "index.html"
@@ -54,12 +55,14 @@ def _get_barge_in_monitor(app: FastAPI) -> BargeInMonitor:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialize SQLite memory and VoiceEngine once at startup."""
+    """Initialize SQLite memory, VoiceEngine, and MCP client sessions at startup."""
     init_db()
     app.state.voice = VoiceEngine()
+    await mcp_manager.connect_all()
     try:
         yield
     finally:
+        await mcp_manager.close_all()
         await asyncio.to_thread(browser_manager.shutdown)
 
 
@@ -82,6 +85,12 @@ async def health_check() -> dict[str, str]:
 async def get_llm_status() -> dict[str, Any]:
     """Return active LLM router mode, provider, and model configuration."""
     return llm_router.get_status()
+
+
+@app.get("/mcp/status")
+async def get_mcp_status() -> dict[str, Any]:
+    """Return connected MCP servers and registered tool counts."""
+    return mcp_manager.get_status()
 
 
 @app.get("/history")
@@ -137,6 +146,7 @@ async def _handle_jarvis_reply(
     cancel_event: threading.Event,
     playback_done_event: asyncio.Event | None = None,
     wait_for_playback: bool = False,
+    use_vision: bool = False,
 ) -> bool:
     """Stream LLM tokens to UI and synthesize/send sentence WAVs concurrently."""
     loop = asyncio.get_running_loop()
@@ -155,6 +165,14 @@ async def _handle_jarvis_reply(
         used_provider = provider
         asyncio.run_coroutine_threadsafe(
             websocket.send_json(_llm_status_payload(provider=provider)),
+            loop,
+        )
+
+    def _on_status(value: str, state: str) -> None:
+        if cancel_event.is_set():
+            return
+        asyncio.run_coroutine_threadsafe(
+            _send_status(websocket, value, state=state, provider=used_provider),
             loop,
         )
 
@@ -188,6 +206,9 @@ async def _handle_jarvis_reply(
                 if not speaking_sent:
                     speaking_sent = True
                     await _send_status(websocket, "speaking", state="speaking")
+                if playback_done_event is not None:
+                    # Re-arm before sending each chunk so only the final chunk's completion releases the turn.
+                    playback_done_event.clear()
                 total_pcm_bytes += max(0, len(wav_bytes) - 44)
                 await websocket.send_bytes(wav_bytes)
 
@@ -203,6 +224,8 @@ async def _handle_jarvis_reply(
                 on_sentence=_on_sentence,
                 cancel_event=cancel_event,
                 on_provider=_on_provider,
+                on_status=_on_status,
+                use_vision=use_vision,
             )
     finally:
         sentence_queue.put_nowait(None)
@@ -229,17 +252,22 @@ async def _handle_jarvis_reply(
         return True
 
     audio_seconds = total_pcm_bytes / (TTS_SAMPLE_RATE * 2)
-    await _send_status(websocket, "idle", state="idle", provider=final_provider)
-
     if wait_for_playback and playback_done_event is not None and audio_seconds > 0:
         try:
             await asyncio.wait_for(
                 playback_done_event.wait(),
-                timeout=audio_seconds + 1.5,
+                timeout=audio_seconds + 2.0,
             )
         except asyncio.TimeoutError:
             pass
+        if cancel_event.is_set():
+            await websocket.send_json({"type": "interrupt"})
+            await _send_status(websocket, "idle", state="interrupted", provider=final_provider)
+            return True
+        if POST_SPEECH_COOLDOWN_SECONDS > 0:
+            await asyncio.sleep(POST_SPEECH_COOLDOWN_SECONDS)
 
+    await _send_status(websocket, "idle", state="idle", provider=final_provider)
     return cancel_event.is_set()
 
 
@@ -249,15 +277,23 @@ async def _run_text_turn(
     user_text: str,
     approval_handler: ApprovalHandler,
     cancel_event: threading.Event,
+    playback_done_event: asyncio.Event | None = None,
+    use_vision: bool = False,
 ) -> None:
     try:
-        await _send_status(websocket, "thinking", state="thinking")
+        if use_vision:
+            await _send_status(websocket, "Capturing screen...", state="thinking")
+        else:
+            await _send_status(websocket, "thinking", state="thinking")
         await _handle_jarvis_reply(
             websocket,
             voice,
             user_text,
             approval_handler,
             cancel_event=cancel_event,
+            playback_done_event=playback_done_event,
+            wait_for_playback=playback_done_event is not None,
+            use_vision=use_vision,
         )
     except WebSocketDisconnect:
         pass
@@ -277,10 +313,13 @@ async def _run_audio_turn(
     audio_bytes: bytes,
     approval_handler: ApprovalHandler,
     cancel_event: threading.Event,
+    playback_done_event: asyncio.Event | None = None,
 ) -> None:
     try:
         await _send_status(websocket, "thinking", state="thinking")
-        transcript = await asyncio.to_thread(voice.transcribe_bytes, audio_bytes)
+        transcript, stt_provider, stt_latency_ms = await asyncio.to_thread(
+            voice.transcribe_bytes_with_meta, audio_bytes
+        )
         if not transcript:
             await websocket.send_json(
                 {
@@ -296,6 +335,8 @@ async def _run_audio_turn(
                 "type": "transcript",
                 "role": "user",
                 "text": transcript,
+                "stt_provider": stt_provider,
+                "stt_latency_ms": stt_latency_ms,
             }
         )
         await _handle_jarvis_reply(
@@ -304,6 +345,8 @@ async def _run_audio_turn(
             transcript,
             approval_handler,
             cancel_event=cancel_event,
+            playback_done_event=playback_done_event,
+            wait_for_playback=playback_done_event is not None,
         )
     except WebSocketDisconnect:
         pass
@@ -320,7 +363,7 @@ async def _run_audio_turn(
 async def _run_wake_turn(
     websocket: WebSocket,
     voice: VoiceEngine,
-    barge_in: BargeInMonitor,
+    barge_in: BargeInMonitor | None,
     initial_audio: np.ndarray,
     approval_handler: ApprovalHandler,
     playback_done_event: asyncio.Event,
@@ -330,7 +373,9 @@ async def _run_wake_turn(
     try:
         while pending_audio is not None and pending_audio.size > 0:
             await _send_status(websocket, "thinking", state="thinking")
-            transcript = await asyncio.to_thread(voice.transcribe, pending_audio)
+            transcript, stt_provider, stt_latency_ms = await asyncio.to_thread(
+                voice.transcribe_with_meta, pending_audio
+            )
             pending_audio = None
             if not transcript:
                 await websocket.send_json(
@@ -347,6 +392,8 @@ async def _run_wake_turn(
                     "type": "transcript",
                     "role": "user",
                     "text": transcript,
+                    "stt_provider": stt_provider,
+                    "stt_latency_ms": stt_latency_ms,
                 }
             )
 
@@ -355,25 +402,28 @@ async def _run_wake_turn(
             set_active_cancel(cancel_event)
             loop = asyncio.get_running_loop()
 
-            def _on_barge_in() -> None:
-                playback_done_event.set()
-                asyncio.run_coroutine_threadsafe(
-                    websocket.send_json({"type": "interrupt"}),
-                    loop,
-                )
-                asyncio.run_coroutine_threadsafe(
-                    _send_status(websocket, "listening", state="interrupted"),
-                    loop,
+            vad_task: asyncio.Task[np.ndarray | None] | None = None
+            if barge_in is not None and is_barge_in_enabled():
+                def _on_barge_in() -> None:
+                    playback_done_event.set()
+                    asyncio.run_coroutine_threadsafe(
+                        websocket.send_json({"type": "interrupt"}),
+                        loop,
+                    )
+                    asyncio.run_coroutine_threadsafe(
+                        _send_status(websocket, "listening", state="interrupted"),
+                        loop,
+                    )
+
+                vad_task = asyncio.create_task(
+                    asyncio.to_thread(
+                        barge_in.watch_during_playback,
+                        cancel_event,
+                        stop_vad_event,
+                        _on_barge_in,
+                    )
                 )
 
-            vad_task = asyncio.create_task(
-                asyncio.to_thread(
-                    barge_in.watch_during_playback,
-                    cancel_event,
-                    stop_vad_event,
-                    _on_barge_in,
-                )
-            )
             try:
                 interrupted = await _handle_jarvis_reply(
                     websocket,
@@ -386,10 +436,15 @@ async def _run_wake_turn(
                 )
             finally:
                 stop_vad_event.set()
-                barge_audio = await vad_task
+                barge_audio = await vad_task if vad_task is not None else None
                 set_active_cancel(None)
 
-            if interrupted and barge_audio is not None and barge_audio.size > 0:
+            if (
+                is_barge_in_enabled()
+                and interrupted
+                and barge_audio is not None
+                and barge_audio.size > 0
+            ):
                 pending_audio = barge_audio
     except WebSocketDisconnect:
         pass
@@ -446,10 +501,24 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         finally:
             pending_approvals.pop(request_id, None)
 
-    def _run_wake_worker(listener: WakeWordListener, barge_in: BargeInMonitor) -> None:
+    def _run_wake_worker(
+        listener: WakeWordListener, barge_in: BargeInMonitor | None
+    ) -> None:
         def _on_wake() -> None:
             asyncio.run_coroutine_threadsafe(
                 _send_status(websocket, "listening", state="listening"),
+                loop,
+            )
+
+        def _on_audio_level(level: float) -> None:
+            asyncio.run_coroutine_threadsafe(
+                websocket.send_json(
+                    {
+                        "type": "audio_level",
+                        "source": "mic",
+                        "level": round(float(level), 3),
+                    }
+                ),
                 loop,
             )
 
@@ -473,7 +542,11 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 if not listener.stop_event.is_set():
                     listener.resume()
 
-        listener.run(on_command=_on_command, on_wake=_on_wake)
+        listener.run(
+            on_command=_on_command,
+            on_wake=_on_wake,
+            on_audio_level=_on_audio_level,
+        )
 
     async def _stop_wake_mode() -> None:
         nonlocal wake_task
@@ -492,6 +565,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
     await _send_status(websocket, "idle", state="idle")
     await websocket.send_json(_llm_status_payload())
+    await websocket.send_json({"type": "mcp_status", **mcp_manager.get_status()})
 
     try:
         while True:
@@ -556,9 +630,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                                     _get_wake_listener,
                                     websocket.app,
                                 )
-                                barge_in = await asyncio.to_thread(
-                                    _get_barge_in_monitor,
-                                    websocket.app,
+                                barge_in = (
+                                    await asyncio.to_thread(
+                                        _get_barge_in_monitor,
+                                        websocket.app,
+                                    )
+                                    if is_barge_in_enabled()
+                                    else None
                                 )
                                 listener.reset_stop()
                                 wake_task = asyncio.create_task(
@@ -587,10 +665,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         )
                     continue
 
-                if msg_type != "text":
+                if msg_type not in {"text", "look_at_screen"}:
                     continue
 
+                use_vision = msg_type == "look_at_screen"
                 user_text = str(payload.get("content", "")).strip()
+                if use_vision and not user_text:
+                    user_text = "What is on my screen right now?"
                 if not user_text:
                     continue
 
@@ -613,7 +694,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 active_cancel_event = cancel_event
                 active_turn_task = asyncio.create_task(
                     _run_text_turn(
-                        websocket, voice, user_text, approval_handler, cancel_event
+                        websocket,
+                        voice,
+                        user_text,
+                        approval_handler,
+                        cancel_event,
+                        playback_done_event=playback_done_event,
+                        use_vision=use_vision,
                     )
                 )
 
@@ -638,7 +725,12 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 audio_bytes = message["bytes"]
                 active_turn_task = asyncio.create_task(
                     _run_audio_turn(
-                        websocket, voice, audio_bytes, approval_handler, cancel_event
+                        websocket,
+                        voice,
+                        audio_bytes,
+                        approval_handler,
+                        cancel_event,
+                        playback_done_event=playback_done_event,
                     )
                 )
     except WebSocketDisconnect:

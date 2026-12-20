@@ -6,18 +6,23 @@
   <title>Jarvis Local</title>
   <style>
     :root {
-      --bg: #050a14;
-      --panel: #0b1324;
-      --panel-border: #1b2b48;
+      --bg-core: #050814;
+      --bg-edge: #0a1024;
+      --glass-bg: rgba(11, 18, 36, 0.56);
+      --glass-bg-strong: rgba(8, 13, 28, 0.78);
+      --glass-border: rgba(148, 163, 184, 0.16);
+      --glass-border-strong: rgba(148, 163, 184, 0.28);
       --text: #e2e8f0;
+      --text-bright: #f8fafc;
       --muted: #94a3b8;
-      --accent: #38bdf8;
-      --accent-glow: rgba(56, 189, 248, 0.25);
-      --listening: #ef4444;
-      --thinking: #f59e0b;
-      --speaking: #10b981;
-      --user-bg: #12233d;
-      --jarvis-bg: #0e1a2f;
+      --dim: #64748b;
+      --cyan: #38bdf8;
+      --teal: #2dd4bf;
+      --indigo: #818cf8;
+      --violet: #a855f7;
+      --amber: #f59e0b;
+      --emerald: #10b981;
+      --rose: #ef4444;
     }
 
     * {
@@ -26,76 +31,93 @@
       padding: 0;
     }
 
-    body {
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: radial-gradient(circle at top, #0d1b33 0%, var(--bg) 65%);
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      justify-content: center;
-      padding: 20px;
+      background:
+        radial-gradient(circle at 50% 44%, rgba(16, 36, 78, 0.42) 0%, rgba(10, 16, 36, 0.92) 45%, #050814 100%),
+        #050814;
+      -webkit-font-smoothing: antialiased;
     }
 
-    .app {
+    /* Subtle ambient background grid/grain */
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        radial-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+      background-size: 36px 36px;
+      mask-image: radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0.65) 0%, transparent 72%);
+    }
+
+    .shell {
+      position: relative;
+      z-index: 1;
       width: 100%;
-      max-width: 820px;
-      height: calc(100vh - 40px);
+      height: 100%;
       display: flex;
       flex-direction: column;
-      background: rgba(11, 19, 36, 0.92);
-      border: 1px solid var(--panel-border);
-      border-radius: 16px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-      overflow: hidden;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 24px 26px;
     }
 
-    header {
+    /* Top Minimal Bar */
+    .top-bar {
+      width: 100%;
+      max-width: 1220px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 16px 22px;
-      border-bottom: 1px solid var(--panel-border);
-      background: rgba(8, 14, 27, 0.9);
+      gap: 12px;
+      z-index: 20;
     }
 
     .brand {
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
     }
 
-    .core-ring {
-      width: 16px;
-      height: 16px;
+    .ws-dot {
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 14px var(--accent);
-      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+      background: var(--amber);
+      box-shadow: 0 0 10px var(--amber);
+      transition: background-color 0.25s ease, box-shadow 0.25s ease;
     }
 
-    .core-ring.listening {
-      background: var(--listening);
-      box-shadow: 0 0 18px var(--listening);
+    .ws-dot.connected {
+      background: var(--emerald);
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.85);
     }
 
-    .core-ring.thinking {
-      background: var(--thinking);
-      box-shadow: 0 0 18px var(--thinking);
-    }
-
-    .core-ring.speaking {
-      background: var(--speaking);
-      box-shadow: 0 0 18px var(--speaking);
+    .ws-dot.disconnected {
+      background: var(--rose);
+      box-shadow: 0 0 12px rgba(239, 68, 68, 0.85);
     }
 
     .brand h1 {
-      font-size: 1.05rem;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
+      font-size: 0.82rem;
       font-weight: 600;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--text-bright);
     }
 
-    .header-actions {
+    .hud-chips {
       display: flex;
       align-items: center;
       gap: 8px;
@@ -103,375 +125,940 @@
       justify-content: flex-end;
     }
 
-    .provider-badge {
+    .chip {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 10px;
+      height: 32px;
+      padding: 0 11px;
       border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      border: 1px solid var(--panel-border);
-      background: rgba(15, 27, 49, 0.85);
+      font-size: 0.74rem;
+      font-weight: 500;
+      letter-spacing: 0.02em;
       color: var(--muted);
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       white-space: nowrap;
+      transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
     }
 
-    .provider-badge.groq {
-      border-color: rgba(56, 189, 248, 0.45);
+    .chip.groq {
+      border-color: rgba(56, 189, 248, 0.38);
       color: #7dd3fc;
-      background: rgba(14, 116, 144, 0.18);
+      background: rgba(14, 116, 144, 0.16);
     }
 
-    .provider-badge.ollama {
-      border-color: rgba(245, 158, 11, 0.45);
+    .chip.ollama {
+      border-color: rgba(245, 158, 11, 0.4);
       color: #fcd34d;
-      background: rgba(180, 83, 9, 0.18);
+      background: rgba(180, 83, 9, 0.16);
     }
 
     .llm-mode-select {
-      padding: 5px 9px;
+      height: 32px;
+      padding: 0 11px;
       border-radius: 999px;
-      font-size: 0.78rem;
+      font-size: 0.74rem;
       font-weight: 500;
-      border: 1px solid var(--panel-border);
-      background: rgba(15, 27, 49, 0.85);
-      color: var(--text);
       font-family: inherit;
+      color: var(--text);
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
       cursor: pointer;
       outline: none;
+      transition: border-color 0.2s ease;
+    }
+
+    .llm-mode-select option {
+      background: #0b1324;
+      color: var(--text);
     }
 
     .llm-mode-select:hover:not(:disabled),
     .llm-mode-select:focus:not(:disabled) {
-      border-color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.55);
     }
 
     .llm-mode-select:disabled {
-      opacity: 0.5;
+      opacity: 0.45;
       cursor: not-allowed;
     }
 
-    .clear-btn {
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 0.8rem;
-      font-weight: 500;
-      border: 1px solid var(--panel-border);
-      background: rgba(15, 27, 49, 0.85);
-      color: var(--muted);
-    }
-
-    .clear-btn:hover:not(:disabled) {
-      border-color: var(--accent);
-      color: var(--text);
-    }
-
-    .status-pill {
+    .drawer-toggle-btn {
+      position: relative;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
+      gap: 7px;
+      height: 32px;
+      padding: 0 12px;
       border-radius: 999px;
-      font-size: 0.85rem;
+      font-size: 0.74rem;
       font-weight: 500;
-      border: 1px solid var(--panel-border);
-      background: rgba(15, 27, 49, 0.85);
+      font-family: inherit;
       color: var(--text);
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      cursor: pointer;
+      transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
     }
 
-    .transcript-log {
+    .drawer-toggle-btn:hover {
+      border-color: rgba(56, 189, 248, 0.5);
+      color: var(--text-bright);
+    }
+
+    .drawer-toggle-btn svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    .unread-dot {
+      display: none;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 8px var(--cyan);
+    }
+
+    .unread-dot.visible {
+      display: inline-block;
+    }
+
+    /* Center Stage */
+    .stage {
       flex: 1;
-      overflow-y: auto;
-      padding: 20px 22px;
+      width: 100%;
       display: flex;
       flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      min-height: 0;
       gap: 14px;
     }
 
-    .message {
-      max-width: 82%;
-      padding: 12px 16px;
-      border-radius: 12px;
+    .orb-wrap {
+      position: relative;
+      width: clamp(240px, 42vmin, 390px);
+      height: clamp(240px, 42vmin, 390px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .orb-wrap:hover {
+      transform: scale(1.025);
+    }
+
+    .orb-wrap:active {
+      transform: scale(0.985);
+    }
+
+    .orb-wrap:focus-visible {
+      outline: 2px solid rgba(56, 189, 248, 0.6);
+      outline-offset: 8px;
+    }
+
+    .orb-halo {
+      position: absolute;
+      inset: -14%;
+      border-radius: 50%;
+      pointer-events: none;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.22) 0%, rgba(29, 78, 216, 0.08) 42%, transparent 72%);
+      filter: blur(28px);
+      transition: opacity 0.4s ease;
+    }
+
+    #orbCanvas {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .orb-hint {
+      position: absolute;
+      bottom: 8px;
+      font-size: 0.68rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(226, 232, 240, 0.45);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .orb-wrap:hover .orb-hint {
+      opacity: 1;
+    }
+
+    /* Live Status & Subtitle */
+    .subtitle-zone {
+      width: 100%;
+      max-width: 720px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 8px;
+      min-height: 78px;
+      padding: 0 12px;
+      z-index: 5;
+    }
+
+    .status-line {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(186, 230, 253, 0.88);
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: color 0.3s ease;
+    }
+
+    .status-line.listening {
+      color: #67e8f9;
+    }
+
+    .status-line.thinking {
+      color: #fcd34d;
+    }
+
+    .status-line.speaking {
+      color: #6ee7b7;
+    }
+
+    .status-line.interrupted {
+      color: #fca5a5;
+    }
+
+    .status-pulse {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 10px currentColor;
+      flex-shrink: 0;
+    }
+
+    .live-caption {
+      font-size: 1.04rem;
       line-height: 1.5;
-      font-size: 0.95rem;
-      border: 1px solid var(--panel-border);
+      color: rgba(241, 245, 249, 0.92);
+      font-weight: 400;
+      max-width: 680px;
+      max-height: 4.6em;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.55) 0%, #000 22%, #000 100%);
+      transition: opacity 0.35s ease;
+      text-shadow: 0 2px 18px rgba(5, 8, 20, 0.85);
+    }
+
+    .live-caption.user-echo {
+      color: rgba(148, 163, 184, 0.82);
+      font-style: italic;
+      font-size: 0.94rem;
+    }
+
+    .live-caption.faded {
+      opacity: 0;
+    }
+
+    /* Bottom Floating Control Pill */
+    .control-bar {
+      width: 100%;
+      max-width: 680px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .toast-line {
+      font-size: 0.78rem;
+      color: #fda4af;
+      min-height: 1.1em;
+      text-align: center;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+    }
+
+    .toast-line.visible {
+      opacity: 1;
+    }
+
+    .toast-line.info {
+      color: var(--muted);
+    }
+
+    .pill-form {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 8px;
+      border-radius: 999px;
+      background: var(--glass-bg-strong);
+      border: 1px solid var(--glass-border-strong);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      transition: border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .pill-form:focus-within {
+      border-color: rgba(56, 189, 248, 0.5);
+      box-shadow: 0 18px 52px rgba(0, 0, 0, 0.55), 0 0 26px rgba(56, 189, 248, 0.14);
+    }
+
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      border: 1px solid transparent;
+      background: rgba(30, 41, 59, 0.55);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.12s ease, box-shadow 0.2s ease;
+    }
+
+    .icon-btn svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .icon-btn:hover:not(:disabled) {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: #7dd3fc;
+    }
+
+    .icon-btn:active:not(:disabled) {
+      transform: scale(0.94);
+    }
+
+    .icon-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .icon-btn.mic {
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.3), rgba(45, 212, 191, 0.22));
+      border-color: rgba(56, 189, 248, 0.42);
+      color: #e0f2fe;
+    }
+
+    .icon-btn.mic.recording {
+      background: linear-gradient(135deg, #dc2626, #ef4444);
+      border-color: rgba(248, 113, 113, 0.8);
+      color: #ffffff;
+      box-shadow: 0 0 20px rgba(239, 68, 68, 0.48);
+    }
+
+    .icon-btn.wake.active {
+      background: rgba(16, 185, 129, 0.24);
+      border-color: rgba(16, 185, 129, 0.65);
+      color: #6ee7b7;
+      box-shadow: 0 0 16px rgba(16, 185, 129, 0.28);
+    }
+
+    .icon-btn.send {
+      background: rgba(56, 189, 248, 0.18);
+      border-color: rgba(56, 189, 248, 0.32);
+      color: #bae6fd;
+    }
+
+    .icon-btn.stop {
+      display: none;
+      background: rgba(185, 28, 28, 0.72);
+      border-color: rgba(248, 113, 113, 0.65);
+      color: #fee2e2;
+    }
+
+    .icon-btn.stop.visible {
+      display: inline-flex;
+    }
+
+    .icon-btn.stop:hover:not(:disabled) {
+      background: #dc2626;
+      color: #ffffff;
+      border-color: #fca5a5;
+    }
+
+    .pill-input {
+      flex: 1;
+      min-width: 80px;
+      height: 40px;
+      border: none;
+      background: transparent;
+      color: var(--text-bright);
+      font-family: inherit;
+      font-size: 0.94rem;
+      padding: 0 8px;
+      outline: none;
+    }
+
+    .pill-input::placeholder {
+      color: var(--dim);
+    }
+
+    /* Slide-over Chat History Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(3, 6, 16, 0.45);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.28s ease;
+    }
+
+    .drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .chat-drawer {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      bottom: 14px;
+      width: min(420px, calc(100vw - 28px));
+      z-index: 50;
+      display: flex;
+      flex-direction: column;
+      border-radius: 20px;
+      background: rgba(9, 15, 32, 0.86);
+      border: 1px solid var(--glass-border-strong);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: -18px 24px 60px rgba(0, 0, 0, 0.6);
+      transform: translateX(calc(100% + 24px));
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+      overflow: hidden;
+    }
+
+    .chat-drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--glass-border);
+    }
+
+    .drawer-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-bright);
+    }
+
+    .drawer-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .drawer-btn {
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 500;
+      font-family: inherit;
+      background: rgba(30, 41, 59, 0.6);
+      color: var(--muted);
+      border: 1px solid var(--glass-border);
+      cursor: pointer;
+      transition: border-color 0.2s ease, color 0.2s ease;
+    }
+
+    .drawer-btn:hover {
+      border-color: rgba(56, 189, 248, 0.5);
+      color: var(--text-bright);
+    }
+
+    .drawer-log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+    }
+
+    .message {
+      max-width: 88%;
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 0.88rem;
+      line-height: 1.5;
       white-space: pre-wrap;
       word-break: break-word;
+      border: 1px solid var(--glass-border);
     }
 
     .message.user {
       align-self: flex-end;
-      background: var(--user-bg);
-      border-color: rgba(56, 189, 248, 0.35);
+      background: rgba(14, 116, 144, 0.22);
+      border-color: rgba(56, 189, 248, 0.3);
+      color: #e0f2fe;
     }
 
     .message.jarvis {
       align-self: flex-start;
-      background: var(--jarvis-bg);
+      background: rgba(15, 23, 42, 0.72);
+      color: var(--text);
     }
 
     .message.system {
       align-self: center;
-      max-width: 90%;
+      max-width: 96%;
       background: transparent;
       border-style: dashed;
+      border-color: rgba(148, 163, 184, 0.22);
       color: var(--muted);
-      font-size: 0.85rem;
-      padding: 8px 14px;
-    }
-
-    .approval-card {
-      align-self: flex-start;
-      max-width: 88%;
-      padding: 14px 16px;
-      border-radius: 12px;
-      background: #101c33;
-      border: 1px solid rgba(245, 158, 11, 0.55);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .approval-title {
       font-size: 0.78rem;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--thinking);
-      font-weight: 600;
-    }
-
-    .approval-detail {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.86rem;
-      color: var(--text);
-      word-break: break-word;
-    }
-
-    .approval-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .approve-btn,
-    .cancel-btn {
-      padding: 7px 14px;
-      border-radius: 8px;
-      font-size: 0.85rem;
-      font-weight: 600;
-    }
-
-    .approve-btn {
-      background: #059669;
-      color: #ffffff;
-    }
-
-    .cancel-btn {
-      background: #334155;
-      color: var(--text);
-    }
-
-    .approval-status {
-      font-size: 0.82rem;
-      color: var(--muted);
-      font-weight: 600;
+      text-align: center;
+      padding: 7px 12px;
     }
 
     .message .role {
       display: block;
-      font-size: 0.75rem;
+      font-size: 0.66rem;
+      letter-spacing: 0.1em;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: var(--accent);
       margin-bottom: 4px;
       font-weight: 600;
+      color: var(--cyan);
     }
 
     .message.user .role {
       color: #7dd3fc;
     }
 
-    .controls {
-      padding: 16px 22px;
-      border-top: 1px solid var(--panel-border);
-      background: rgba(8, 14, 27, 0.92);
+    /* Centered Human-in-the-Loop Approval Modal */
+    .approval-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(4, 7, 18, 0.55);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .approval-overlay.open {
+      display: flex;
+    }
+
+    .approval-modal {
+      width: min(460px, 100%);
+      padding: 22px;
+      border-radius: 20px;
+      background: rgba(11, 18, 38, 0.9);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.68), 0 0 40px rgba(245, 158, 11, 0.14);
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 14px;
+      animation: modalIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
-    .ptt-row {
-      display: flex;
-      gap: 10px;
-      justify-content: center;
+    @keyframes modalIn {
+      from {
+        opacity: 0;
+        transform: scale(0.94) translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+      }
     }
 
-    button {
-      cursor: pointer;
-      border: none;
-      font-family: inherit;
-      font-size: 0.95rem;
+    .approval-eyebrow {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--amber);
+    }
+
+    .approval-tool {
+      font-size: 1rem;
       font-weight: 600;
-      transition: transform 0.1s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+      color: var(--text-bright);
+      word-break: break-word;
     }
 
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
+    .approval-args {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.8rem;
+      line-height: 1.45;
+      color: #cbd5e1;
+      background: rgba(5, 8, 20, 0.75);
+      border: 1px solid var(--glass-border);
+      border-radius: 12px;
+      padding: 12px;
+      max-height: 200px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
-    .ptt-btn {
-      flex: 1;
-      padding: 13px 20px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #0284c7, #0ea5e9);
-      color: #ffffff;
-      box-shadow: 0 0 20px var(--accent-glow);
+    .approval-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 4px;
     }
 
-    .ptt-btn.recording {
-      background: linear-gradient(135deg, #dc2626, #ef4444);
-      box-shadow: 0 0 22px rgba(239, 68, 68, 0.35);
+    .modal-btn {
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: transform 0.12s ease, background-color 0.2s ease, border-color 0.2s ease;
     }
 
-    .wake-btn {
-      padding: 13px 16px;
-      border-radius: 10px;
-      background: #17253f;
+    .modal-btn:active {
+      transform: scale(0.96);
+    }
+
+    .modal-btn.deny {
+      background: rgba(51, 65, 85, 0.75);
+      border-color: var(--glass-border-strong);
       color: var(--text);
-      border: 1px solid var(--panel-border);
-      white-space: nowrap;
     }
 
-    .wake-btn.active {
-      background: linear-gradient(135deg, #047857, #10b981);
-      border-color: rgba(16, 185, 129, 0.7);
+    .modal-btn.deny:hover {
+      background: rgba(239, 68, 68, 0.24);
+      border-color: rgba(239, 68, 68, 0.55);
+      color: #fecaca;
+    }
+
+    .modal-btn.approve {
+      background: linear-gradient(135deg, #059669, #10b981);
       color: #ffffff;
       box-shadow: 0 0 18px rgba(16, 185, 129, 0.28);
     }
 
-    .stop-btn {
-      padding: 13px 16px;
-      border-radius: 10px;
-      background: #7f1d1d;
-      color: #ffffff;
-      border: 1px solid rgba(239, 68, 68, 0.55);
-      white-space: nowrap;
+    .modal-btn.approve:hover {
+      background: linear-gradient(135deg, #047857, #059669);
     }
 
-    .stop-btn:hover:not(:disabled) {
-      background: #dc2626;
-    }
+    @media (max-width: 680px) {
+      .shell {
+        padding: 12px 12px 18px;
+      }
 
-    .text-row {
-      display: flex;
-      gap: 10px;
-    }
+      .top-bar {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
 
-    .text-row input {
-      flex: 1;
-      padding: 11px 14px;
-      border-radius: 10px;
-      border: 1px solid var(--panel-border);
-      background: #070d1a;
-      color: var(--text);
-      font-size: 0.95rem;
-      outline: none;
-    }
+      .hud-chips {
+        justify-content: center;
+      }
 
-    .text-row input:focus {
-      border-color: var(--accent);
-    }
+      .live-caption {
+        font-size: 0.96rem;
+      }
 
-    .send-btn {
-      padding: 11px 18px;
-      border-radius: 10px;
-      background: #17253f;
-      color: var(--text);
-      border: 1px solid var(--panel-border);
-    }
-
-    .send-btn:hover:not(:disabled) {
-      border-color: var(--accent);
-      color: var(--accent);
+      .icon-btn {
+        width: 36px;
+        height: 36px;
+      }
     }
   </style>
 </head>
 <body>
-  <main class="app">
-    <header>
+  <div class="ambient-bg" aria-hidden="true"></div>
+
+  <div class="shell">
+    <!-- Top Minimal Bar -->
+    <header class="top-bar">
       <div class="brand">
-        <div id="coreRing" class="core-ring"></div>
-        <h1>Jarvis Local</h1>
+        <span id="wsDot" class="ws-dot" title="Connecting..."></span>
+        <h1>Jarvis</h1>
       </div>
-      <div class="header-actions">
-        <div id="providerBadge" class="provider-badge" title="Active LLM provider">LLM: --</div>
+
+      <div class="hud-chips">
+        <div id="mcpBadge" class="chip" title="Connected MCP servers">MCP: --</div>
+        <div id="sttBadge" class="chip" title="STT provider and latency">STT: --</div>
+        <div id="providerBadge" class="chip" title="Active LLM provider">LLM: --</div>
         <select id="llmModeSelect" class="llm-mode-select" aria-label="LLM Mode" disabled>
           <option value="hybrid">Hybrid</option>
           <option value="cloud">Cloud (Groq)</option>
           <option value="local">Local (Ollama)</option>
         </select>
-        <button id="clearBtn" class="clear-btn" type="button">Clear Chat</button>
-        <div id="statusPill" class="status-pill">Connecting...</div>
+        <button id="drawerToggleBtn" class="drawer-toggle-btn" type="button" aria-label="Toggle Chat History" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span>History</span>
+          <span id="unreadDot" class="unread-dot" aria-hidden="true"></span>
+        </button>
       </div>
     </header>
 
-    <section id="log" class="transcript-log" aria-live="polite">
-      <div class="message system">
-        Offline local assistant ready. Click Push-to-Talk or type a message below.
+    <!-- Center Fluid Orb Stage -->
+    <main class="stage">
+      <div
+        id="orbWrap"
+        class="orb-wrap"
+        role="button"
+        tabindex="0"
+        aria-label="Interact with Jarvis orb"
+      >
+        <div id="orbHalo" class="orb-halo" aria-hidden="true"></div>
+        <canvas id="orbCanvas" aria-hidden="true"></canvas>
+        <div id="orbHint" class="orb-hint">Click to speak</div>
       </div>
-    </section>
 
-    <section class="controls">
-      <div class="ptt-row">
-        <button id="pttBtn" class="ptt-btn" type="button" disabled>
-          Push-to-Talk (Click to Speak)
-        </button>
-        <button id="wakeBtn" class="wake-btn" type="button" disabled>
-          Hands-Free Mode (Hey Jarvis)
-        </button>
-        <button id="stopBtn" class="stop-btn" type="button" disabled>
-          Stop
-        </button>
+      <div class="subtitle-zone" aria-live="polite">
+        <div id="statusLine" class="status-line">
+          <span class="status-pulse" aria-hidden="true"></span>
+          <span id="statusText">Connecting...</span>
+        </div>
+        <div id="liveCaption" class="live-caption faded"></div>
       </div>
-      <form id="textForm" class="text-row">
+    </main>
+
+    <!-- Bottom Floating Control Pill -->
+    <footer class="control-bar">
+      <div id="toastLine" class="toast-line" role="status"></div>
+
+      <form id="textForm" class="pill-form">
+        <button
+          id="pttBtn"
+          class="icon-btn mic"
+          type="button"
+          title="Push-to-Talk (Click to Speak)"
+          aria-label="Push-to-Talk"
+          disabled
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+          </svg>
+        </button>
+
+        <button
+          id="wakeBtn"
+          class="icon-btn wake"
+          type="button"
+          title="Hands-Free Mode (Hey Jarvis)"
+          aria-label="Toggle Hands-Free Mode"
+          disabled
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12h2"></path>
+            <path d="M6 8v8"></path>
+            <path d="M10 4v16"></path>
+            <path d="M14 7v10"></path>
+            <path d="M18 9v6"></path>
+            <path d="M22 12h-1"></path>
+          </svg>
+        </button>
+
         <input
           id="textInput"
+          class="pill-input"
           type="text"
-          placeholder="Type a message to Jarvis..."
+          placeholder="Ask Jarvis anything..."
           autocomplete="off"
         />
-        <button id="sendBtn" class="send-btn" type="submit" disabled>Send</button>
+
+        <button
+          id="screenBtn"
+          class="icon-btn"
+          type="button"
+          title="Look at Screen"
+          aria-label="Look at Screen"
+          disabled
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+        </button>
+
+        <button
+          id="stopBtn"
+          class="icon-btn stop"
+          type="button"
+          title="Interrupt / Stop"
+          aria-label="Stop"
+          disabled
+        >
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="6" width="12" height="12" rx="2"></rect>
+          </svg>
+        </button>
+
+        <button
+          id="sendBtn"
+          class="icon-btn send"
+          type="submit"
+          title="Send message"
+          aria-label="Send"
+          disabled
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+        </button>
       </form>
-    </section>
-  </main>
+    </footer>
+  </div>
+
+  <!-- Collapsible Chat History Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="chatDrawer" class="chat-drawer" aria-label="Conversation history">
+    <div class="drawer-header">
+      <div class="drawer-title">Conversation</div>
+      <div class="drawer-actions">
+        <button id="clearBtn" class="drawer-btn" type="button">Clear</button>
+        <button id="drawerCloseBtn" class="drawer-btn" type="button" aria-label="Close drawer">Close</button>
+      </div>
+    </div>
+    <div id="log" class="drawer-log" aria-live="polite">
+      <div class="message system">Voice-first assistant ready. Click the orb or type below.</div>
+    </div>
+  </aside>
+
+  <!-- Centered Glass Approval Modal -->
+  <div id="approvalOverlay" class="approval-overlay" role="dialog" aria-modal="true" aria-labelledby="approvalTool">
+    <div class="approval-modal">
+      <div class="approval-eyebrow">Approval Required</div>
+      <div id="approvalTool" class="approval-tool">Tool Action</div>
+      <pre id="approvalArgs" class="approval-args">{}</pre>
+      <div class="approval-actions">
+        <button id="approvalDenyBtn" class="modal-btn deny" type="button">Deny</button>
+        <button id="approvalApproveBtn" class="modal-btn approve" type="button">Approve</button>
+      </div>
+    </div>
+  </div>
 
   <script>
-    const logEl = document.getElementById("log");
+    const wsDot = document.getElementById("wsDot");
+    const mcpBadge = document.getElementById("mcpBadge");
+    const sttBadge = document.getElementById("sttBadge");
     const providerBadge = document.getElementById("providerBadge");
     const llmModeSelect = document.getElementById("llmModeSelect");
+    const drawerToggleBtn = document.getElementById("drawerToggleBtn");
+    const drawerCloseBtn = document.getElementById("drawerCloseBtn");
+    const drawerBackdrop = document.getElementById("drawerBackdrop");
+    const chatDrawer = document.getElementById("chatDrawer");
+    const unreadDot = document.getElementById("unreadDot");
     const clearBtn = document.getElementById("clearBtn");
-    const statusPill = document.getElementById("statusPill");
-    const coreRing = document.getElementById("coreRing");
+    const logEl = document.getElementById("log");
+
+    const orbWrap = document.getElementById("orbWrap");
+    const orbHalo = document.getElementById("orbHalo");
+    const orbCanvas = document.getElementById("orbCanvas");
+    const orbHint = document.getElementById("orbHint");
+
+    const statusLine = document.getElementById("statusLine");
+    const statusText = document.getElementById("statusText");
+    const liveCaption = document.getElementById("liveCaption");
+    const toastLine = document.getElementById("toastLine");
+
     const pttBtn = document.getElementById("pttBtn");
     const wakeBtn = document.getElementById("wakeBtn");
+    const screenBtn = document.getElementById("screenBtn");
     const stopBtn = document.getElementById("stopBtn");
     const textForm = document.getElementById("textForm");
     const textInput = document.getElementById("textInput");
     const sendBtn = document.getElementById("sendBtn");
 
+    const approvalOverlay = document.getElementById("approvalOverlay");
+    const approvalToolEl = document.getElementById("approvalTool");
+    const approvalArgsEl = document.getElementById("approvalArgs");
+    const approvalApproveBtn = document.getElementById("approvalApproveBtn");
+    const approvalDenyBtn = document.getElementById("approvalDenyBtn");
+
+    // App State
     let ws = null;
     let mediaRecorder = null;
     let mediaStream = null;
     let audioChunks = [];
     let isRecording = false;
     let isPlayingAudio = false;
-    let currentAudio = null;
+    let playbackGeneration = 0;
+    let currentSource = null;
+    let currentHtmlAudio = null;
     let audioQueue = [];
     let wakeWordEnabled = false;
     let activeJarvisBody = null;
     let isGenerating = false;
+    let drawerOpen = false;
+    let orbState = "idle";
+    let toastTimer = null;
+    let interruptedRevertTimer = null;
+    let captionFadeTimer = null;
+    const approvalQueue = [];
+    let activeApproval = null;
+
+    // Web Audio API analyzers for 60 FPS RMS amplitude
+    let audioCtx = null;
+    let micAnalyser = null;
+    let micSource = null;
+    let micDataBuf = null;
+    let ttsAnalyser = null;
+    let ttsDataBuf = null;
+    let remoteMicLevel = 0;
+    let remoteTtsLevel = 0;
+    let lastRemoteMicAt = 0;
+    let lastRemoteTtsAt = 0;
 
     const STATUS_LABELS = {
       idle: "Idle",
@@ -481,20 +1068,464 @@
       interrupted: "Interrupted",
     };
 
+    const ORB_TARGETS = {
+      idle: {
+        radius: 0.295,
+        amp: 0.032,
+        rotSpeed: 0.32,
+        swirl: 1.0,
+        energy: 0.08,
+        c1: [14, 165, 233],
+        c2: [29, 78, 216],
+        c3: [56, 189, 248],
+        core: [186, 230, 253],
+        halo: [14, 116, 144],
+        haloOpacity: 0.55,
+      },
+      listening: {
+        radius: 0.325,
+        amp: 0.072,
+        rotSpeed: 0.65,
+        swirl: 1.35,
+        energy: 0.55,
+        c1: [6, 182, 212],
+        c2: [20, 184, 166],
+        c3: [34, 211, 238],
+        core: [207, 250, 254],
+        halo: [6, 182, 212],
+        haloOpacity: 0.85,
+      },
+      thinking: {
+        radius: 0.285,
+        amp: 0.085,
+        rotSpeed: 1.85,
+        swirl: 2.3,
+        energy: 0.45,
+        c1: [99, 102, 241],
+        c2: [168, 85, 247],
+        c3: [245, 158, 11],
+        core: [253, 230, 138],
+        halo: [129, 140, 248],
+        haloOpacity: 0.82,
+      },
+      speaking: {
+        radius: 0.34,
+        amp: 0.11,
+        rotSpeed: 0.92,
+        swirl: 1.55,
+        energy: 0.72,
+        c1: [59, 130, 246],
+        c2: [16, 185, 129],
+        c3: [52, 211, 153],
+        core: [209, 250, 229],
+        halo: [16, 185, 129],
+        haloOpacity: 0.95,
+      },
+      interrupted: {
+        radius: 0.275,
+        amp: 0.055,
+        rotSpeed: 0.5,
+        swirl: 1.2,
+        energy: 0.2,
+        c1: [244, 63, 94],
+        c2: [99, 102, 241],
+        c3: [251, 113, 133],
+        core: [254, 205, 211],
+        halo: [244, 63, 94],
+        haloOpacity: 0.65,
+      },
+    };
+
+    const orbCur = {
+      radius: ORB_TARGETS.idle.radius,
+      amp: ORB_TARGETS.idle.amp,
+      rotSpeed: ORB_TARGETS.idle.rotSpeed,
+      swirl: ORB_TARGETS.idle.swirl,
+      energy: 0,
+      c1: [...ORB_TARGETS.idle.c1],
+      c2: [...ORB_TARGETS.idle.c2],
+      c3: [...ORB_TARGETS.idle.c3],
+      core: [...ORB_TARGETS.idle.core],
+      halo: [...ORB_TARGETS.idle.halo],
+      haloOpacity: ORB_TARGETS.idle.haloOpacity,
+      phase: 0,
+      smoothAudio: 0,
+    };
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function lerpColor(cur, target, t) {
+      cur[0] = lerp(cur[0], target[0], t);
+      cur[1] = lerp(cur[1], target[1], t);
+      cur[2] = lerp(cur[2], target[2], t);
+    }
+
+    function rgba(c, a) {
+      return `rgba(${Math.round(c[0])}, ${Math.round(c[1])}, ${Math.round(c[2])}, ${a})`;
+    }
+
+    function ensureAudioContext() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) {
+        audioCtx = new AC();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function ensureTtsAnalyser(ctx) {
+      if (!ttsAnalyser) {
+        ttsAnalyser = ctx.createAnalyser();
+        ttsAnalyser.fftSize = 256;
+        ttsAnalyser.smoothingTimeConstant = 0.72;
+        ttsDataBuf = new Uint8Array(ttsAnalyser.frequencyBinCount);
+        ttsAnalyser.connect(ctx.destination);
+      }
+      return ttsAnalyser;
+    }
+
+    function readAnalyserRms(analyser, buf) {
+      if (!analyser || !buf) return 0;
+      analyser.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const v = (buf[i] - 128) / 128;
+        sum += v * v;
+      }
+      return Math.min(1, Math.sqrt(sum / buf.length) * 3.4);
+    }
+
+    function computeTargetAudioLevel(nowMs, tSec) {
+      if (orbState === "listening") {
+        if (micAnalyser && micDataBuf) {
+          return readAnalyserRms(micAnalyser, micDataBuf);
+        }
+        if (nowMs - lastRemoteMicAt < 180) {
+          return remoteMicLevel;
+        }
+        // Smooth procedural listening cadence fallback
+        return 0.16 + 0.12 * (0.5 + 0.5 * Math.sin(tSec * 4.2)) + 0.06 * (0.5 + 0.5 * Math.sin(tSec * 9.1));
+      }
+      if (orbState === "speaking") {
+        if (isPlayingAudio && currentSource && ttsAnalyser && ttsDataBuf) {
+          const rms = readAnalyserRms(ttsAnalyser, ttsDataBuf);
+          if (rms > 0.01) return rms;
+        }
+        if (nowMs - lastRemoteTtsAt < 180) {
+          return remoteTtsLevel;
+        }
+        // Expressive procedural speech cadence fallback
+        return (
+          0.22 +
+          0.26 * Math.abs(Math.sin(tSec * 6.4)) * (0.55 + 0.45 * Math.sin(tSec * 2.3)) +
+          0.1 * Math.abs(Math.sin(tSec * 12.7))
+        );
+      }
+      if (orbState === "thinking") {
+        return 0.18 + 0.1 * (0.5 + 0.5 * Math.sin(tSec * 3.8));
+      }
+      return 0.04 + 0.03 * (0.5 + 0.5 * Math.sin(tSec * 1.4));
+    }
+
+    // Canvas Setup & 60 FPS Organic Fluid Orb Renderer
+    const ctx = orbCanvas.getContext("2d");
+    let canvasSize = 360;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    function resizeOrbCanvas() {
+      const rect = orbWrap.getBoundingClientRect();
+      const size = Math.max(180, Math.round(Math.min(rect.width, rect.height)));
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvasSize = size;
+      orbCanvas.width = Math.round(size * dpr);
+      orbCanvas.height = Math.round(size * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    const resizeObserver = new ResizeObserver(resizeOrbCanvas);
+    resizeObserver.observe(orbWrap);
+    resizeOrbCanvas();
+
+    function traceSmoothBlob(cx, cy, baseR, ampR, phase, freqA, freqB, freqC, rot, twist) {
+      const steps = 64;
+      const pts = new Array(steps);
+      for (let i = 0; i < steps; i++) {
+        const theta = (i / steps) * Math.PI * 2;
+        const n1 = Math.sin(theta * freqA + phase * 1.2 + rot);
+        const n2 = Math.cos(theta * freqB - phase * 1.65 * twist);
+        const n3 = Math.sin(theta * freqC + phase * 0.85 - rot * 0.7);
+        const disp = (n1 * 0.52 + n2 * 0.3 + n3 * 0.18) * ampR;
+        const r = baseR + disp;
+        pts[i] = {
+          x: cx + Math.cos(theta) * r,
+          y: cy + Math.sin(theta) * r,
+        };
+      }
+
+      ctx.beginPath();
+      const last = pts[steps - 1];
+      const first = pts[0];
+      ctx.moveTo((last.x + first.x) * 0.5, (last.y + first.y) * 0.5);
+      for (let i = 0; i < steps; i++) {
+        const curr = pts[i];
+        const next = pts[(i + 1) % steps];
+        ctx.quadraticCurveTo(curr.x, curr.y, (curr.x + next.x) * 0.5, (curr.y + next.y) * 0.5);
+      }
+      ctx.closePath();
+    }
+
+    let lastFrameMs = performance.now();
+
+    function renderOrb(nowMs) {
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - lastFrameMs) / 1000));
+      lastFrameMs = nowMs;
+      const tSec = nowMs / 1000;
+
+      const target = ORB_TARGETS[orbState] || ORB_TARGETS.idle;
+      const k = 1 - Math.exp(-dt * 4.2);
+
+      const rawAudio = computeTargetAudioLevel(nowMs, tSec);
+      const audioLerp = rawAudio > orbCur.smoothAudio ? 1 - Math.exp(-dt * 18) : 1 - Math.exp(-dt * 7.5);
+      orbCur.smoothAudio = lerp(orbCur.smoothAudio, rawAudio, audioLerp);
+
+      orbCur.radius = lerp(orbCur.radius, target.radius, k);
+      orbCur.amp = lerp(orbCur.amp, target.amp, k);
+      orbCur.rotSpeed = lerp(orbCur.rotSpeed, target.rotSpeed, k);
+      orbCur.swirl = lerp(orbCur.swirl, target.swirl, k);
+      orbCur.energy = lerp(orbCur.energy, target.energy, k);
+      orbCur.haloOpacity = lerp(orbCur.haloOpacity, target.haloOpacity, k);
+      lerpColor(orbCur.c1, target.c1, k);
+      lerpColor(orbCur.c2, target.c2, k);
+      lerpColor(orbCur.c3, target.c3, k);
+      lerpColor(orbCur.core, target.core, k);
+      lerpColor(orbCur.halo, target.halo, k);
+
+      orbCur.phase += dt * (orbCur.rotSpeed + orbCur.smoothAudio * 1.45);
+
+      const w = canvasSize;
+      const h = canvasSize;
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const breath = Math.sin(tSec * (orbState === "thinking" ? 3.2 : 1.5)) * 0.01;
+      const baseR = w * (orbCur.radius + breath + orbCur.smoothAudio * 0.088);
+      const ampR = w * (orbCur.amp + orbCur.smoothAudio * 0.055) * 0.55;
+
+      // Update ambient halo softly
+      orbHalo.style.opacity = String(Math.min(1, orbCur.haloOpacity + orbCur.smoothAudio * 0.25));
+      orbHalo.style.background = `radial-gradient(circle, ${rgba(orbCur.halo, 0.36)} 0%, ${rgba(orbCur.c2, 0.14)} 45%, transparent 74%)`;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Subtle outer energy ring when active
+      if (orbState !== "idle") {
+        const ringR = baseR * (1.22 + orbCur.smoothAudio * 0.14);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = rgba(orbCur.c3, 0.12 + orbCur.smoothAudio * 0.22);
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Layer 1: Soft outer aura blob
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      traceSmoothBlob(cx, cy, baseR * 1.12, ampR * 1.15, orbCur.phase * 0.85, 3, 5, 2, orbCur.phase * 0.4, orbCur.swirl);
+      const g1 = ctx.createRadialGradient(
+        cx - baseR * 0.22,
+        cy - baseR * 0.22,
+        baseR * 0.1,
+        cx,
+        cy,
+        baseR * 1.28
+      );
+      g1.addColorStop(0, rgba(orbCur.c1, 0.52));
+      g1.addColorStop(0.55, rgba(orbCur.c2, 0.34));
+      g1.addColorStop(1, rgba(orbCur.c2, 0));
+      ctx.fillStyle = g1;
+      ctx.fill();
+      ctx.restore();
+
+      // Layer 2: Counter-rotating fluid body
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      traceSmoothBlob(cx, cy, baseR * 0.99, ampR * 1.05, -orbCur.phase * 1.08 + 1.4, 4, 3, 6, -orbCur.phase * 0.55, orbCur.swirl * 1.15);
+      const g2 = ctx.createRadialGradient(
+        cx + Math.cos(orbCur.phase * 0.9) * baseR * 0.3,
+        cy + Math.sin(orbCur.phase * 0.9) * baseR * 0.3,
+        baseR * 0.08,
+        cx,
+        cy,
+        baseR * 1.12
+      );
+      g2.addColorStop(0, rgba(orbCur.c3, 0.72));
+      g2.addColorStop(0.52, rgba(orbCur.c1, 0.42));
+      g2.addColorStop(1, rgba(orbCur.c2, 0.04));
+      ctx.fillStyle = g2;
+      ctx.fill();
+      ctx.restore();
+
+      // Layer 3: Additive energy membrane with crisp rim
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      traceSmoothBlob(cx, cy, baseR * 0.89, ampR * 0.88, orbCur.phase * 1.35 + 2.7, 5, 2, 4, orbCur.phase * 0.75, orbCur.swirl);
+      const g3 = ctx.createRadialGradient(
+        cx - Math.sin(orbCur.phase * 0.7) * baseR * 0.24,
+        cy + Math.cos(orbCur.phase * 0.7) * baseR * 0.22,
+        baseR * 0.04,
+        cx,
+        cy,
+        baseR * 0.96
+      );
+      g3.addColorStop(0, rgba(orbCur.core, 0.55 + orbCur.smoothAudio * 0.2));
+      g3.addColorStop(0.42, rgba(orbCur.c2, 0.36));
+      g3.addColorStop(0.86, rgba(orbCur.c3, 0.16));
+      g3.addColorStop(1, rgba(orbCur.c1, 0));
+      ctx.fillStyle = g3;
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = rgba(orbCur.core, 0.24 + orbCur.smoothAudio * 0.28);
+      ctx.stroke();
+      ctx.restore();
+
+      // Layer 4: Subtle inner light tendrils
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const tendrilCount = 3;
+      for (let i = 0; i < tendrilCount; i++) {
+        const a = orbCur.phase * (1.1 + i * 0.35) + (i * Math.PI * 2) / tendrilCount;
+        const rx = baseR * (0.48 + 0.12 * Math.sin(orbCur.phase * 1.7 + i));
+        const ry = baseR * (0.22 + orbCur.smoothAudio * 0.1);
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(a);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        const col = i === 2 ? orbCur.c3 : orbCur.core;
+        ctx.strokeStyle = rgba(col, 0.18 + orbCur.smoothAudio * 0.22);
+        ctx.lineWidth = 1.3 + orbCur.smoothAudio * 1.4;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Luminous inner core
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const coreR = baseR * (0.5 + orbCur.smoothAudio * 0.14);
+      const gc = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR);
+      gc.addColorStop(0, rgba(orbCur.core, 0.72 + orbCur.smoothAudio * 0.2));
+      gc.addColorStop(0.45, rgba(orbCur.c1, 0.26));
+      gc.addColorStop(1, rgba(orbCur.c1, 0));
+      ctx.fillStyle = gc;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      requestAnimationFrame(renderOrb);
+    }
+
+    requestAnimationFrame(renderOrb);
+
+    // UI Helpers
+    function showToast(text, kind = "error") {
+      if (!text) return;
+      toastLine.textContent = text;
+      toastLine.className = "toast-line visible" + (kind === "info" ? " info" : "");
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastLine.classList.remove("visible");
+      }, 4200);
+    }
+
+    function setCaption(text, { isUser = false, autoFadeMs = 0 } = {}) {
+      if (captionFadeTimer) {
+        clearTimeout(captionFadeTimer);
+        captionFadeTimer = null;
+      }
+      const clean = (text || "").trim();
+      if (!clean) {
+        liveCaption.classList.add("faded");
+        return;
+      }
+      liveCaption.textContent = clean;
+      liveCaption.classList.toggle("user-echo", Boolean(isUser));
+      liveCaption.classList.remove("faded");
+      if (autoFadeMs > 0) {
+        captionFadeTimer = setTimeout(() => {
+          liveCaption.classList.add("faded");
+        }, autoFadeMs);
+      }
+    }
+
     function updateStopButton() {
-      const canStop = Boolean(ws && ws.readyState === WebSocket.OPEN && (isGenerating || isPlayingAudio || audioQueue.length > 0));
+      const canStop = Boolean(
+        ws && ws.readyState === WebSocket.OPEN && (isGenerating || isPlayingAudio || audioQueue.length > 0)
+      );
       stopBtn.disabled = !canStop;
+      stopBtn.classList.toggle("visible", canStop);
+      if (isRecording) {
+        orbHint.textContent = "Click to send";
+      } else if (canStop || orbState === "speaking" || orbState === "thinking") {
+        orbHint.textContent = "Click to interrupt";
+      } else {
+        orbHint.textContent = "Click to speak";
+      }
     }
 
-    function setStatus(state) {
+    function setStatus(state, customLabel = null) {
+      if (interruptedRevertTimer) {
+        clearTimeout(interruptedRevertTimer);
+        interruptedRevertTimer = null;
+      }
       const normalized = STATUS_LABELS[state] ? state : "idle";
-      statusPill.textContent = STATUS_LABELS[normalized];
-      const ringState = normalized === "idle" || normalized === "interrupted" ? "" : normalized;
-      coreRing.className = "core-ring " + ringState;
+      orbState = normalized;
+      statusLine.className = "status-line " + (normalized === "idle" ? "" : normalized);
+      statusText.textContent = customLabel || STATUS_LABELS[normalized];
       updateStopButton();
+
+      if (normalized === "interrupted") {
+        interruptedRevertTimer = setTimeout(() => {
+          if (orbState === "interrupted" && !isRecording && !isPlayingAudio && !isGenerating) {
+            setStatus("idle");
+          }
+        }, 1200);
+      }
     }
 
-    function appendMessage(role, text) {
+    function setDrawerOpen(open) {
+      drawerOpen = Boolean(open);
+      chatDrawer.classList.toggle("open", drawerOpen);
+      drawerBackdrop.classList.toggle("open", drawerOpen);
+      drawerToggleBtn.setAttribute("aria-expanded", String(drawerOpen));
+      if (drawerOpen) {
+        unreadDot.classList.remove("visible");
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+    }
+
+    drawerToggleBtn.addEventListener("click", () => setDrawerOpen(!drawerOpen));
+    drawerCloseBtn.addEventListener("click", () => setDrawerOpen(false));
+    drawerBackdrop.addEventListener("click", () => setDrawerOpen(false));
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (activeApproval) {
+          resolveActiveApproval(false);
+        } else if (drawerOpen) {
+          setDrawerOpen(false);
+        }
+      }
+    });
+
+    function appendMessage(role, text, { markUnread = true } = {}) {
       const card = document.createElement("div");
       if (role === "system") {
         card.className = "message system";
@@ -514,88 +1545,111 @@
       card.appendChild(body);
       logEl.appendChild(card);
       logEl.scrollTop = logEl.scrollHeight;
+      if (markUnread && !drawerOpen) {
+        unreadDot.classList.add("visible");
+      }
       return body;
     }
 
-    function appendApprovalCard(requestId, toolName, args) {
-      const card = document.createElement("div");
-      card.className = "approval-card";
-
-      const title = document.createElement("div");
-      title.className = "approval-title";
-      title.textContent = "Approval Required";
-
-      const detail = document.createElement("div");
-      detail.className = "approval-detail";
-      detail.textContent = `Jarvis wants to run: ${toolName}(${JSON.stringify(args || {})})`;
-
-      const actions = document.createElement("div");
-      actions.className = "approval-actions";
-
-      const approveBtn = document.createElement("button");
-      approveBtn.type = "button";
-      approveBtn.className = "approve-btn";
-      approveBtn.textContent = "Approve";
-
-      const cancelBtn = document.createElement("button");
-      cancelBtn.type = "button";
-      cancelBtn.className = "cancel-btn";
-      cancelBtn.textContent = "Cancel";
-
-      const statusLabel = document.createElement("span");
-      statusLabel.className = "approval-status";
-
-      const resolveApproval = (approved) => {
-        approveBtn.disabled = true;
-        cancelBtn.disabled = true;
-        statusLabel.textContent = approved ? "Approved" : "Cancelled";
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(
-            JSON.stringify({
-              type: "approval_response",
-              request_id: requestId,
-              approved,
-            })
-          );
-        }
-      };
-
-      approveBtn.addEventListener("click", () => resolveApproval(true));
-      cancelBtn.addEventListener("click", () => resolveApproval(false));
-
-      actions.appendChild(approveBtn);
-      actions.appendChild(cancelBtn);
-      actions.appendChild(statusLabel);
-
-      card.appendChild(title);
-      card.appendChild(detail);
-      card.appendChild(actions);
-      logEl.appendChild(card);
-      logEl.scrollTop = logEl.scrollHeight;
+    // Approval Modal Queue
+    function showNextApproval() {
+      if (activeApproval || approvalQueue.length === 0) {
+        approvalOverlay.classList.remove("open");
+        return;
+      }
+      activeApproval = approvalQueue.shift();
+      approvalToolEl.textContent = activeApproval.tool;
+      try {
+        approvalArgsEl.textContent = JSON.stringify(activeApproval.args || {}, null, 2);
+      } catch {
+        approvalArgsEl.textContent = String(activeApproval.args || {});
+      }
+      approvalOverlay.classList.add("open");
     }
 
+    function resolveActiveApproval(approved) {
+      if (!activeApproval) return;
+      const { requestId, tool } = activeApproval;
+      activeApproval = null;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(
+          JSON.stringify({
+            type: "approval_response",
+            request_id: requestId,
+            approved: Boolean(approved),
+          })
+        );
+      }
+      appendMessage("system", `${approved ? "Approved" : "Denied"}: ${tool}`, { markUnread: false });
+      showNextApproval();
+    }
+
+    function enqueueApproval(requestId, tool, args) {
+      approvalQueue.push({ requestId, tool, args });
+      showNextApproval();
+    }
+
+    function clearPendingApprovals() {
+      approvalQueue.length = 0;
+      activeApproval = null;
+      approvalOverlay.classList.remove("open");
+    }
+
+    approvalApproveBtn.addEventListener("click", () => resolveActiveApproval(true));
+    approvalDenyBtn.addEventListener("click", () => resolveActiveApproval(false));
+
+    // Audio Playback (Web Audio API AnalyserNode with HTML Audio fallback)
     function stopPlayback() {
+      playbackGeneration++;
       audioQueue = [];
-      if (currentAudio) {
-        currentAudio.pause();
-        currentAudio = null;
+      if (currentSource) {
+        try {
+          currentSource.onended = null;
+          currentSource.stop();
+          currentSource.disconnect();
+        } catch {}
+        currentSource = null;
+      }
+      if (currentHtmlAudio) {
+        currentHtmlAudio.pause();
+        currentHtmlAudio = null;
       }
       isPlayingAudio = false;
       updateStopButton();
     }
 
-    function updateWakeButton(enabled) {
-      wakeWordEnabled = Boolean(enabled);
-      wakeBtn.classList.toggle("active", wakeWordEnabled);
-      wakeBtn.textContent = wakeWordEnabled
-        ? "Hands-Free: ON (Hey Jarvis)"
-        : "Hands-Free Mode (Hey Jarvis)";
+    function finishAudioChunk() {
+      currentSource = null;
+      currentHtmlAudio = null;
+      isPlayingAudio = false;
+      playNextAudio();
     }
 
-    function playNextAudio() {
+    function playViaHtmlAudio(blob) {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      currentHtmlAudio = audio;
+      isPlayingAudio = true;
+      setStatus("speaking");
+
+      const done = () => {
+        URL.revokeObjectURL(url);
+        if (currentHtmlAudio === audio) {
+          finishAudioChunk();
+        }
+      };
+      audio.addEventListener("ended", done);
+      audio.addEventListener("error", done);
+      audio.play().catch((err) => {
+        showToast("Audio playback blocked: " + err.message);
+        done();
+      });
+    }
+
+    async function playNextAudio() {
       if (isPlayingAudio || audioQueue.length === 0) {
         if (!isPlayingAudio && audioQueue.length === 0) {
-          if (!isRecording) {
+          if (!isRecording && !isGenerating) {
             setStatus("idle");
           }
           if (ws && ws.readyState === WebSocket.OPEN) {
@@ -606,27 +1660,39 @@
       }
 
       const blob = audioQueue.shift();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      currentAudio = audio;
+      const ctxAudio = ensureAudioContext();
+      if (!ctxAudio) {
+        playViaHtmlAudio(blob);
+        return;
+      }
+
+      const myGen = playbackGeneration;
       isPlayingAudio = true;
       setStatus("speaking");
-
-      const finish = () => {
-        URL.revokeObjectURL(url);
-        if (currentAudio === audio) {
-          currentAudio = null;
-          isPlayingAudio = false;
-          playNextAudio();
-        }
-      };
-
-      audio.addEventListener("ended", finish);
-      audio.addEventListener("error", finish);
-      audio.play().catch((err) => {
-        appendMessage("system", "Audio playback blocked or failed: " + err.message);
-        finish();
-      });
+      try {
+        const arrBuf = await blob.arrayBuffer();
+        if (myGen !== playbackGeneration || !isPlayingAudio) return;
+        const decoded = await ctxAudio.decodeAudioData(arrBuf);
+        if (myGen !== playbackGeneration || !isPlayingAudio) return;
+        const analyser = ensureTtsAnalyser(ctxAudio);
+        const source = ctxAudio.createBufferSource();
+        source.buffer = decoded;
+        source.connect(analyser);
+        currentSource = source;
+        source.onended = () => {
+          try {
+            source.disconnect();
+          } catch {}
+          if (currentSource === source && myGen === playbackGeneration) {
+            finishAudioChunk();
+          }
+        };
+        source.start(0);
+      } catch {
+        if (myGen !== playbackGeneration) return;
+        // Fallback to standard HTML audio element if Web Audio decoding fails
+        playViaHtmlAudio(blob);
+      }
     }
 
     function enqueueAudioBlob(blob) {
@@ -634,9 +1700,65 @@
       playNextAudio();
     }
 
+    function updateWakeButton(enabled) {
+      wakeWordEnabled = Boolean(enabled);
+      wakeBtn.classList.toggle("active", wakeWordEnabled);
+      wakeBtn.title = wakeWordEnabled
+        ? "Hands-Free: ON (Hey Jarvis)"
+        : "Hands-Free Mode (Hey Jarvis)";
+    }
+
+    function updateMcpBadge(info) {
+      mcpBadge.className = "chip";
+      if (!info || typeof info !== "object") {
+        mcpBadge.textContent = "MCP: --";
+        return;
+      }
+      const servers = Array.isArray(info.servers) ? info.servers : [];
+      const count = typeof info.tool_count === "number" ? info.tool_count : 0;
+      if (!info.enabled) {
+        mcpBadge.textContent = "MCP: off";
+        mcpBadge.title = "MCP_ENABLED=false";
+      } else if (servers.length > 0) {
+        mcpBadge.classList.add("groq");
+        const labels = servers.map((s) => s.prefix || s.name).join(", ");
+        mcpBadge.textContent = `MCP: ${labels} (${count})`;
+        mcpBadge.title = servers
+          .map((s) => `${s.name} (${s.transport}): ${s.tool_count} tools`)
+          .join("\n");
+      } else {
+        mcpBadge.textContent = "MCP: 0";
+        mcpBadge.title = "No MCP servers connected";
+      }
+    }
+
+    function updateSttBadge(provider, latencyMs = null, info = null) {
+      const normalized = (provider || "").toLowerCase();
+      sttBadge.className = "chip";
+      const suffix = typeof latencyMs === "number" ? ` · ${latencyMs} ms` : "";
+      if (normalized === "groq") {
+        sttBadge.classList.add("groq");
+        sttBadge.textContent = `STT: Groq${suffix}`;
+      } else if (normalized === "local" || normalized === "faster-whisper") {
+        sttBadge.classList.add("ollama");
+        sttBadge.textContent = `STT: Local${suffix}`;
+      } else if (info && info.stt_mode) {
+        sttBadge.textContent = `STT: ${info.stt_mode}`;
+      } else {
+        sttBadge.textContent = "STT: --";
+      }
+
+      if (info && typeof info === "object") {
+        const model = info.cloud_stt_model || "whisper-large-v3-turbo";
+        sttBadge.title = `STT mode: ${info.stt_mode || "hybrid"} (cloud: ${model})`;
+      } else if (typeof latencyMs === "number") {
+        sttBadge.title = `Last STT: ${normalized || "unknown"} in ${latencyMs} ms`;
+      }
+    }
+
     function updateProviderBadge(provider, info = null) {
       const normalized = (provider || "").toLowerCase();
-      providerBadge.className = "provider-badge";
+      providerBadge.className = "chip";
       if (normalized === "groq") {
         providerBadge.classList.add("groq");
         providerBadge.textContent = "Cloud: Groq";
@@ -664,14 +1786,18 @@
       }
     }
 
+    // WebSocket Connection
     function connectWebSocket() {
       const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
       ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
       ws.binaryType = "blob";
 
       ws.addEventListener("open", () => {
+        wsDot.className = "ws-dot connected";
+        wsDot.title = "Connected";
         pttBtn.disabled = false;
         wakeBtn.disabled = false;
+        screenBtn.disabled = false;
         sendBtn.disabled = false;
         llmModeSelect.disabled = false;
         updateWakeButton(false);
@@ -686,8 +1812,21 @@
 
         try {
           const msg = JSON.parse(event.data);
-          if (msg.type === "llm_status") {
+          if (msg.type === "audio_level") {
+            const lvl = Math.max(0, Math.min(1, Number(msg.level) || 0));
+            const now = performance.now();
+            if (msg.source === "mic") {
+              remoteMicLevel = lvl;
+              lastRemoteMicAt = now;
+            } else if (msg.source === "tts") {
+              remoteTtsLevel = lvl;
+              lastRemoteTtsAt = now;
+            }
+          } else if (msg.type === "mcp_status") {
+            updateMcpBadge(msg);
+          } else if (msg.type === "llm_status") {
             updateProviderBadge(msg.provider, msg);
+            updateSttBadge(msg.last_stt_provider, msg.last_stt_latency_ms, msg);
           } else if (msg.type === "status") {
             if (msg.provider) {
               updateProviderBadge(msg.provider);
@@ -705,7 +1844,8 @@
               updateStopButton();
               return;
             }
-            setStatus(nextState);
+            const customLabel = msg.value && !STATUS_LABELS[msg.value] ? msg.value : null;
+            setStatus(nextState, customLabel);
           } else if (msg.type === "interrupt") {
             isGenerating = false;
             stopPlayback();
@@ -713,63 +1853,97 @@
           } else if (msg.type === "transcript_start") {
             isGenerating = true;
             activeJarvisBody = appendMessage("jarvis", "");
+            setCaption("");
             updateStopButton();
           } else if (msg.type === "transcript_delta") {
             if (!activeJarvisBody) {
               activeJarvisBody = appendMessage("jarvis", "");
             }
             activeJarvisBody.textContent += msg.delta || "";
+            setCaption(activeJarvisBody.textContent);
             logEl.scrollTop = logEl.scrollHeight;
           } else if (msg.type === "transcript_end") {
             isGenerating = false;
             if (msg.provider) {
               updateProviderBadge(msg.provider);
             }
+            let finalText = msg.text || "";
             if (activeJarvisBody) {
               if (msg.interrupted) {
                 const base = activeJarvisBody.textContent.trim();
-                activeJarvisBody.textContent = base ? base + " [interrupted]" : "[interrupted]";
+                finalText = base ? base + " [interrupted]" : "[interrupted]";
+                activeJarvisBody.textContent = finalText;
               } else if (msg.text) {
                 activeJarvisBody.textContent = msg.text;
               }
             } else if (msg.text) {
-              appendMessage("jarvis", msg.interrupted ? msg.text + " [interrupted]" : msg.text);
+              finalText = msg.interrupted ? msg.text + " [interrupted]" : msg.text;
+              appendMessage("jarvis", finalText);
+            }
+            if (finalText) {
+              setCaption(finalText, { autoFadeMs: 14000 });
             }
             activeJarvisBody = null;
             updateStopButton();
           } else if (msg.type === "transcript") {
-            appendMessage(msg.role === "user" ? "user" : "jarvis", msg.text);
+            if (msg.stt_provider) {
+              updateSttBadge(msg.stt_provider, msg.stt_latency_ms);
+            }
+            const isUser = msg.role === "user";
+            appendMessage(isUser ? "user" : "jarvis", msg.text);
+            setCaption(msg.text, { isUser, autoFadeMs: isUser ? 4000 : 12000 });
           } else if (msg.type === "approval_request") {
-            appendApprovalCard(msg.request_id, msg.tool, msg.args);
+            enqueueApproval(msg.request_id, msg.tool, msg.args);
           } else if (msg.type === "wake_word_status") {
             updateWakeButton(msg.enabled);
-          } else if (msg.type === "info" || msg.type === "error") {
+          } else if (msg.type === "info") {
+            appendMessage("system", msg.text, { markUnread: false });
+            showToast(msg.text, "info");
+          } else if (msg.type === "error") {
             appendMessage("system", msg.text);
+            showToast(msg.text, "error");
           }
         } catch (err) {
-          appendMessage("system", "Invalid server message: " + err.message);
+          showToast("Invalid server message: " + err.message, "error");
         }
       });
 
       ws.addEventListener("close", () => {
+        wsDot.className = "ws-dot disconnected";
+        wsDot.title = "Disconnected — reconnecting...";
         pttBtn.disabled = true;
         wakeBtn.disabled = true;
+        screenBtn.disabled = true;
         stopBtn.disabled = true;
+        stopBtn.classList.remove("visible");
         sendBtn.disabled = true;
         llmModeSelect.disabled = true;
         isGenerating = false;
         activeJarvisBody = null;
+        clearPendingApprovals();
         updateWakeButton(false);
-        document.querySelectorAll(".approve-btn:not(:disabled), .cancel-btn:not(:disabled)").forEach((btn) => {
-          btn.disabled = true;
-        });
-        statusPill.textContent = "Reconnecting...";
-        coreRing.className = "core-ring";
+        statusLine.className = "status-line";
+        statusText.textContent = "Reconnecting...";
+        orbState = "idle";
         setTimeout(connectWebSocket, 1500);
       });
     }
 
+    // Microphone Recording + Live AnalyserNode
     function stopMediaTracks() {
+      if (micSource) {
+        try {
+          micSource.disconnect();
+        } catch {}
+        micSource = null;
+      }
+      if (micAnalyser) {
+        try {
+          micAnalyser.disconnect();
+        } catch {}
+        micAnalyser = null;
+      }
+      micDataBuf = null;
       if (mediaStream) {
         mediaStream.getTracks().forEach((track) => track.stop());
         mediaStream = null;
@@ -778,10 +1952,20 @@
 
     async function startRecording() {
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      ensureAudioContext();
       stopPlayback();
 
       try {
         mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (audioCtx) {
+          micSource = audioCtx.createMediaStreamSource(mediaStream);
+          micAnalyser = audioCtx.createAnalyser();
+          micAnalyser.fftSize = 256;
+          micAnalyser.smoothingTimeConstant = 0.7;
+          micDataBuf = new Uint8Array(micAnalyser.frequencyBinCount);
+          micSource.connect(micAnalyser);
+        }
+
         audioChunks = [];
         const options = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
           ? { mimeType: "audio/webm;codecs=opus" }
@@ -809,11 +1993,12 @@
         mediaRecorder.start();
         isRecording = true;
         pttBtn.classList.add("recording");
-        pttBtn.textContent = "Stop & Send";
+        pttBtn.title = "Stop & Send";
         setStatus("listening");
+        setCaption("");
       } catch (err) {
         stopMediaTracks();
-        appendMessage("system", "Microphone access error: " + err.message);
+        showToast("Microphone access error: " + err.message, "error");
         setStatus("idle");
       }
     }
@@ -822,13 +2007,47 @@
       if (!isRecording || !mediaRecorder) return;
       isRecording = false;
       pttBtn.classList.remove("recording");
-      pttBtn.textContent = "Push-to-Talk (Click to Speak)";
+      pttBtn.title = "Push-to-Talk (Click to Speak)";
       if (mediaRecorder.state !== "inactive") {
         mediaRecorder.stop();
       }
     }
 
+    function triggerInterrupt() {
+      isGenerating = false;
+      stopPlayback();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "cancel" }));
+      }
+      setStatus("interrupted");
+    }
+
+    function handleOrbActivate() {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        textInput.focus();
+        return;
+      }
+      if (isRecording) {
+        stopRecording();
+        return;
+      }
+      if (isGenerating || isPlayingAudio || audioQueue.length > 0 || orbState === "speaking" || orbState === "thinking") {
+        triggerInterrupt();
+        return;
+      }
+      startRecording();
+    }
+
+    orbWrap.addEventListener("click", handleOrbActivate);
+    orbWrap.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handleOrbActivate();
+      }
+    });
+
     pttBtn.addEventListener("click", () => {
+      ensureAudioContext();
       if (isRecording) {
         stopRecording();
       } else {
@@ -838,8 +2057,8 @@
 
     wakeBtn.addEventListener("click", () => {
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      const nextState = !wakeWordEnabled;
-      ws.send(JSON.stringify({ type: "wake_word", enabled: nextState }));
+      ensureAudioContext();
+      ws.send(JSON.stringify({ type: "wake_word", enabled: !wakeWordEnabled }));
     });
 
     llmModeSelect.addEventListener("change", () => {
@@ -847,22 +2066,33 @@
       ws.send(JSON.stringify({ type: "set_llm_mode", mode: llmModeSelect.value }));
     });
 
-    stopBtn.addEventListener("click", () => {
-      isGenerating = false;
+    stopBtn.addEventListener("click", triggerInterrupt);
+
+    screenBtn.addEventListener("click", () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      ensureAudioContext();
+      const typed = textInput.value.trim();
+      const prompt = typed || "What is on my screen right now?";
+
       stopPlayback();
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "cancel" }));
+      appendMessage("user", prompt, { markUnread: false });
+      setCaption(prompt, { isUser: true });
+      setStatus("thinking", "Capturing screen...");
+      ws.send(JSON.stringify({ type: "look_at_screen", content: prompt }));
+      if (typed) {
+        textInput.value = "";
       }
-      setStatus("interrupted");
     });
 
     textForm.addEventListener("submit", (event) => {
       event.preventDefault();
+      ensureAudioContext();
       const text = textInput.value.trim();
       if (!text || !ws || ws.readyState !== WebSocket.OPEN) return;
 
       stopPlayback();
-      appendMessage("user", text);
+      appendMessage("user", text, { markUnread: false });
+      setCaption(text, { isUser: true });
       setStatus("thinking");
       ws.send(JSON.stringify({ type: "text", content: text }));
       textInput.value = "";
@@ -870,10 +2100,7 @@
 
     function renderSystemGreeting() {
       logEl.innerHTML = "";
-      appendMessage(
-        "system",
-        "Offline local assistant ready. Click Push-to-Talk or type a message below."
-      );
+      appendMessage("system", "Voice-first assistant ready. Click the orb or type below.", { markUnread: false });
     }
 
     async function loadHistory() {
@@ -887,10 +2114,10 @@
         logEl.innerHTML = "";
         for (const msg of messages) {
           const uiRole = msg.role === "user" ? "user" : "jarvis";
-          appendMessage(uiRole, msg.content);
+          appendMessage(uiRole, msg.content, { markUnread: false });
         }
       } catch (err) {
-        appendMessage("system", "Could not load chat history: " + err.message);
+        showToast("Could not load chat history: " + err.message, "error");
       }
     }
 
@@ -902,8 +2129,10 @@
           throw new Error("HTTP " + res.status);
         }
         renderSystemGreeting();
+        setCaption("");
+        showToast("Conversation cleared", "info");
       } catch (err) {
-        appendMessage("system", "Failed to clear chat history: " + err.message);
+        showToast("Failed to clear history: " + err.message, "error");
       }
     });
 
