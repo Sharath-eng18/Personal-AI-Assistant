@@ -1,10 +1,11 @@
-ollama
 psutil
 faster-whisper
 kokoro-onnx
 sounddevice
 soundfile
 numpy
+av
+torch
 fastapi
 uvicorn[standard]
 websockets

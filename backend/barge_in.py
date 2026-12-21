@@ -15,7 +15,6 @@ import torch
 
 VAD_SAMPLE_RATE = 16000
 VAD_FRAME_SAMPLES = 512  # 32 ms per frame at 16 kHz (Silero VAD ONNX frame size)
-BARGE_IN_ENABLED_DEFAULT = False
 BARGE_IN_VAD_THRESHOLD = float(os.getenv("JARVIS_BARGE_IN_THRESHOLD", "0.65"))
 BARGE_IN_SPEECH_MS = int(os.getenv("JARVIS_BARGE_IN_SPEECH_MS", "300"))
 PREROLL_MS = 400

@@ -378,7 +378,8 @@ class BrowserManager:
                     btn.click()
                 else:
                     page.keyboard.press("Space")
-                return f"Spotify playback {normalized}d." if normalized in {"play", "pause"} else "Updated Spotify playback."
+                state_word = "playing" if normalized == "play" else "paused"
+                return f"Spotify playback {state_word}."
             if normalized == "next":
                 btn = page.locator('[data-testid="control-button-skip-forward"]').first
                 if btn.count() > 0:
@@ -399,7 +400,8 @@ class BrowserManager:
                     normalized,
                 )
                 if toggled:
-                    return f"YouTube video {normalized}d."
+                    state_word = "playing" if normalized == "play" else "paused"
+                    return f"YouTube video {state_word}."
                 page.keyboard.press("k")
                 return f"Toggled YouTube playback ({normalized})."
             if normalized == "next":
