@@ -23,9 +23,10 @@ def _handle_conversation_loop(
     voice: VoiceEngine,
     listener: WakeWordListener,
     barge_in: BargeInMonitor | None,
-) -> None:
+) -> bool:
     """Strict Listen -> Think -> Speak Completely loop (barge-in only when enabled)."""
     pending_audio: np.ndarray | None = initial_audio
+    completed_reply = False
 
     while pending_audio is not None and pending_audio.size > 0 and not listener.stop_event.is_set():
         # Lock wake-word/mic listening during Thinking (STT + LLM + tools) and Speaking.
@@ -34,7 +35,7 @@ def _handle_conversation_loop(
         pending_audio = None
         if not transcript:
             print("(No speech detected. Resuming wake-word listener.)")
-            break
+            return False
 
         print(f"You: {transcript}  [STT: {stt_provider}, {stt_latency_ms} ms]")
         cancel_event = threading.Event()
@@ -75,9 +76,11 @@ def _handle_conversation_loop(
                 on_sentence=sentence_queue.put,
                 cancel_event=cancel_event,
             )
+            completed_reply = not cancel_event.is_set()
         except Exception as exc:
             print(f"\n[Agent Error] {exc}")
             cancel_event.set()
+            completed_reply = False
         finally:
             sentence_queue.put(None)
             # Wait for every queued TTS sentence to finish playing (+ 300ms cooldown in speak_stream).
@@ -95,9 +98,11 @@ def _handle_conversation_loop(
         ):
             pending_audio = barge_result[0]
 
+    return completed_reply
+
 
 def main() -> None:
-    """Run the hands-free wake-word loop until interrupted."""
+    """Run the persistent-stream hands-free wake-word loop until interrupted."""
     barge_enabled = is_barge_in_enabled()
     print("Loading Jarvis voice and wake-word models...")
     voice = VoiceEngine()
@@ -106,26 +111,27 @@ def main() -> None:
     mode_note = (
         "speak anytime during replies to interrupt"
         if barge_enabled
-        else "strict turn-based mode (BARGE_IN_ENABLED=false)"
+        else f"strict turn-based mode, {listener.follow_up_window_seconds:.0f}s follow-up window"
     )
     print(
         f'Jarvis Hands-Free CLI ready (LLM: {MODEL}). '
         f'Say "Hey Jarvis" to start ({mode_note}), or press Ctrl+C to quit.'
     )
 
-    try:
-        while not listener.stop_event.is_set():
-            audio = listener.listen_once(
-                on_wake=lambda: print("\n[Wake Word] 'Hey Jarvis' detected. Listening...")
-            )
-            if audio is None:
-                break
+    def _on_command(audio: np.ndarray) -> bool:
+        try:
+            return _handle_conversation_loop(audio, voice, listener, barge_in)
+        finally:
+            if not listener.stop_event.is_set():
+                listener.resume()
 
-            try:
-                _handle_conversation_loop(audio, voice, listener, barge_in)
-            finally:
-                if not listener.stop_event.is_set():
-                    listener.resume()
+    try:
+        listener.run(
+            on_command=_on_command,
+            on_wake=lambda: print("\n[Wake Word] 'Hey Jarvis' detected. Listening..."),
+            on_follow_up_start=lambda: print("[Follow-Up] Listening for follow-up..."),
+            on_follow_up_timeout=lambda: print("[Follow-Up] Window expired; returning to standby."),
+        )
     except KeyboardInterrupt:
         print("\nStopping hands-free mode...")
         listener.stop()

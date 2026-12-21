@@ -2504,6 +2504,10 @@
           } else if (msg.type === "llm_status") {
             updateProviderBadge(msg.provider, msg);
             updateSttBadge(msg.last_stt_provider, msg.last_stt_latency_ms, msg);
+          } else if (msg.type === "state") {
+            const nextState = msg.state || "idle";
+            const label = msg.status && !STATUS_LABELS[msg.status] ? msg.status : null;
+            setStatus(nextState, label);
           } else if (msg.type === "status") {
             if (msg.provider) {
               updateProviderBadge(msg.provider);

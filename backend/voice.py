@@ -104,6 +104,38 @@ def _env_float(name: str, default: float) -> float:
         return default
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    lowered = raw.strip().lower()
+    if lowered in {"1", "true", "yes", "on"}:
+        return True
+    if lowered in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
+def play_wake_chime(blocking: bool = False) -> None:
+    """Play a soft ~120 ms dual-tone rising chime (587 Hz -> 880 Hz) when wake word fires."""
+    if not _env_bool("WAKE_CHIME_ENABLED", True):
+        return
+
+    sr = 24000
+    tone_len = int(sr * 0.055)  # 55 ms each + 10 ms gap = 120 ms total
+    gap_len = int(sr * 0.010)
+    t = np.linspace(0.0, 0.055, tone_len, endpoint=False, dtype=np.float32)
+    env = np.sin(np.pi * np.linspace(0.0, 1.0, tone_len, dtype=np.float32))
+    tone1 = 0.14 * env * np.sin(2.0 * np.pi * 587.33 * t)
+    tone2 = 0.14 * env * np.sin(2.0 * np.pi * 880.0 * t)
+    gap = np.zeros(gap_len, dtype=np.float32)
+    chime = np.concatenate([tone1, gap, tone2]).astype(np.float32)
+    try:
+        sd.play(chime, samplerate=sr, blocking=blocking)
+    except Exception as exc:
+        print(f"[WakeChime] Could not play chime: {exc}", file=sys.stderr)
+
+
 def _get_stt_vocab_prompt() -> str:
     return os.getenv("STT_VOCAB_PROMPT", DEFAULT_STT_VOCAB_PROMPT).strip()
 

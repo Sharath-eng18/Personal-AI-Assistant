@@ -466,8 +466,9 @@ async def _run_wake_turn(
     approval_handler: ApprovalHandler,
     playback_done_event: asyncio.Event,
     set_active_cancel: Any,
-) -> None:
+) -> bool:
     pending_audio: np.ndarray | None = initial_audio
+    completed_reply = False
     try:
         while pending_audio is not None and pending_audio.size > 0:
             await _send_status(websocket, "thinking", state="thinking")
@@ -483,7 +484,7 @@ async def _run_wake_turn(
                     }
                 )
                 await _send_status(websocket, "idle", state="idle")
-                return
+                return False
 
             await websocket.send_json(
                 {
@@ -532,6 +533,7 @@ async def _run_wake_turn(
                     playback_done_event=playback_done_event,
                     wait_for_playback=True,
                 )
+                completed_reply = not interrupted
             finally:
                 stop_vad_event.set()
                 barge_audio = await vad_task if vad_task is not None else None
@@ -545,7 +547,7 @@ async def _run_wake_turn(
             ):
                 pending_audio = barge_audio
     except WebSocketDisconnect:
-        pass
+        return False
     except Exception as exc:
         try:
             await websocket.send_json(
@@ -554,6 +556,8 @@ async def _run_wake_turn(
             await _send_status(websocket, "idle", state="idle")
         except Exception:
             pass
+        return False
+    return completed_reply
 
 
 @app.websocket("/ws")
@@ -603,8 +607,41 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
         listener: WakeWordListener, barge_in: BargeInMonitor | None
     ) -> None:
         def _on_wake() -> None:
+            # Emit instant orb state sync so the UI lights up the moment the wake word hits.
             asyncio.run_coroutine_threadsafe(
-                _send_status(websocket, "listening", state="listening"),
+                websocket.send_json(
+                    {"type": "state", "state": "listening", "status": "Listening..."}
+                ),
+                loop,
+            )
+            asyncio.run_coroutine_threadsafe(
+                _send_status(websocket, "Listening...", state="listening"),
+                loop,
+            )
+
+        def _on_follow_up_start() -> None:
+            asyncio.run_coroutine_threadsafe(
+                websocket.send_json(
+                    {
+                        "type": "state",
+                        "state": "listening",
+                        "status": "Listening for follow-up...",
+                    }
+                ),
+                loop,
+            )
+            asyncio.run_coroutine_threadsafe(
+                _send_status(websocket, "Listening for follow-up...", state="listening"),
+                loop,
+            )
+
+        def _on_follow_up_timeout() -> None:
+            asyncio.run_coroutine_threadsafe(
+                websocket.send_json({"type": "state", "state": "idle", "status": "Idle"}),
+                loop,
+            )
+            asyncio.run_coroutine_threadsafe(
+                _send_status(websocket, "idle", state="idle"),
                 loop,
             )
 
@@ -620,7 +657,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 loop,
             )
 
-        def _on_command(audio: np.ndarray) -> None:
+        def _on_command(audio: np.ndarray) -> bool:
             listener.pause()
             try:
                 fut = asyncio.run_coroutine_threadsafe(
@@ -635,7 +672,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     ),
                     loop,
                 )
-                fut.result()
+                return bool(fut.result())
             finally:
                 if not listener.stop_event.is_set():
                     listener.resume()
@@ -644,6 +681,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             on_command=_on_command,
             on_wake=_on_wake,
             on_audio_level=_on_audio_level,
+            on_follow_up_start=_on_follow_up_start,
+            on_follow_up_timeout=_on_follow_up_timeout,
         )
 
     async def _stop_wake_mode() -> None:

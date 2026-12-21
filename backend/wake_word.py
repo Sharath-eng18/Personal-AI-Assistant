@@ -1,4 +1,4 @@
-"""Wake-word listener ("Hey Jarvis") with chime and silence-based recording."""
+"""Wake-word listener ("Hey Jarvis") with patience, chime, one-breath capture, and follow-up window."""
 
 from collections import deque
 import os
@@ -14,17 +14,46 @@ import openwakeword
 from openwakeword.model import Model
 import sounddevice as sd
 
+from backend.voice import play_wake_chime
+
 SAMPLE_RATE = 16000
 CHUNK_SAMPLES = 1280  # 80 ms at 16 kHz
 VAD_FRAME_SAMPLES = 512  # 32 ms at 16 kHz (Silero VAD ONNX frame size)
 PREROLL_MS = 400
 PREROLL_CHUNKS = max(1, round(PREROLL_MS / (CHUNK_SAMPLES / SAMPLE_RATE * 1000)))
-THRESHOLD = 0.5
-VAD_THRESHOLD = float(os.getenv("JARVIS_VAD_THRESHOLD", "0.5"))
-COOLDOWN_SECONDS = 2.0
+ONE_BREATH_PREROLL_CHUNKS = 2  # ~160 ms trailing frames handed directly to STT
+
+DEFAULT_THRESHOLD = 0.60
+DEFAULT_PATIENCE = 2
+DEFAULT_VAD_THRESHOLD = 0.5
+DEFAULT_COOLDOWN_SEC = 1.5
+DEFAULT_FOLLOW_UP_SEC = 5.0
 SILENCE_DURATION_SECONDS = max(0.2, int(os.getenv("STT_SILENCE_MS", "600")) / 1000.0)
 MAX_RECORD_SECONDS = 18.0
 SILENCE_RMS_THRESHOLD = float(os.getenv("STT_MIN_RMS", "0.008"))
+THRESHOLD = float(os.getenv("WAKE_WORD_THRESHOLD", str(DEFAULT_THRESHOLD)))
+VAD_THRESHOLD = float(os.getenv("WAKE_WORD_VAD_THRESHOLD", str(DEFAULT_VAD_THRESHOLD)))
+COOLDOWN_SECONDS = float(os.getenv("WAKE_WORD_COOLDOWN_SEC", str(DEFAULT_COOLDOWN_SEC)))
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw.strip())
+    except ValueError:
+        return default
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return int(raw.strip())
+    except ValueError:
+        return default
 
 
 def _ensure_hey_jarvis_model() -> None:
@@ -37,30 +66,68 @@ def _ensure_hey_jarvis_model() -> None:
 
 
 class WakeWordListener:
-    """Streams mic audio to openWakeWord and records commands until silence."""
+    """Persistent-stream wake-word listener with multi-frame patience and follow-up window."""
 
     def __init__(
         self,
-        threshold: float = THRESHOLD,
-        cooldown_seconds: float = COOLDOWN_SECONDS,
-        silence_duration: float = SILENCE_DURATION_SECONDS,
+        threshold: float | None = None,
+        patience: int | None = None,
+        vad_threshold: float | None = None,
+        cooldown_seconds: float | None = None,
+        follow_up_window_seconds: float | None = None,
+        silence_duration: float | None = None,
         max_record_seconds: float = MAX_RECORD_SECONDS,
-        silence_rms_threshold: float = SILENCE_RMS_THRESHOLD,
+        silence_rms_threshold: float | None = None,
     ) -> None:
         _ensure_hey_jarvis_model()
+        self.threshold = (
+            float(threshold)
+            if threshold is not None
+            else _env_float("WAKE_WORD_THRESHOLD", DEFAULT_THRESHOLD)
+        )
+        self.patience = max(
+            1,
+            int(patience)
+            if patience is not None
+            else _env_int("WAKE_WORD_PATIENCE", DEFAULT_PATIENCE),
+        )
+        self.vad_threshold = (
+            float(vad_threshold)
+            if vad_threshold is not None
+            else _env_float("WAKE_WORD_VAD_THRESHOLD", DEFAULT_VAD_THRESHOLD)
+        )
+        self.cooldown_seconds = (
+            float(cooldown_seconds)
+            if cooldown_seconds is not None
+            else _env_float("WAKE_WORD_COOLDOWN_SEC", DEFAULT_COOLDOWN_SEC)
+        )
+        self.follow_up_window_seconds = max(
+            0.0,
+            float(follow_up_window_seconds)
+            if follow_up_window_seconds is not None
+            else _env_float("FOLLOW_UP_WINDOW_SEC", DEFAULT_FOLLOW_UP_SEC),
+        )
+        self.silence_duration = (
+            float(silence_duration)
+            if silence_duration is not None
+            else max(0.2, _env_float("STT_SILENCE_MS", 600.0) / 1000.0)
+        )
+        self.max_record_seconds = max_record_seconds
+        self.silence_rms_threshold = (
+            float(silence_rms_threshold)
+            if silence_rms_threshold is not None
+            else _env_float("STT_MIN_RMS", 0.008)
+        )
+
         self.model = Model(
             wakeword_models=["hey_jarvis"],
             inference_framework="onnx",
-            vad_threshold=0.5,
+            vad_threshold=self.vad_threshold,
         )
-        self.threshold = threshold
-        self.cooldown_seconds = cooldown_seconds
-        self.silence_duration = silence_duration
-        self.max_record_seconds = max_record_seconds
-        self.silence_rms_threshold = silence_rms_threshold
         self.stop_event = threading.Event()
         self.paused_event = threading.Event()
         self._last_trigger_time = 0.0
+        self._consecutive_hits = 0
         self._vad_model: Any = None
         self._vad_load_attempted = False
 
@@ -76,7 +143,9 @@ class WakeWordListener:
                 self._vad_model = None
         return self._vad_model
 
-    def _chunk_has_speech(self, chunk_f32: np.ndarray, vad_tail: np.ndarray) -> tuple[bool, np.ndarray]:
+    def _chunk_has_speech(
+        self, chunk_f32: np.ndarray, vad_tail: np.ndarray
+    ) -> tuple[bool, np.ndarray]:
         """Detect speech via Silero VAD 512-sample frames, falling back to RMS if unavailable."""
         vad_model = self._get_vad_model()
         if vad_model is None:
@@ -91,18 +160,38 @@ class WakeWordListener:
         while idx + VAD_FRAME_SAMPLES <= buf.size:
             frame = buf[idx : idx + VAD_FRAME_SAMPLES]
             prob = float(vad_model(torch.from_numpy(frame), SAMPLE_RATE))
-            if prob >= VAD_THRESHOLD:
+            if prob >= self.vad_threshold:
                 speech = True
             idx += VAD_FRAME_SAMPLES
         return speech, buf[idx:]
 
+    def _update_wake_score(self, score: float, now: float) -> bool:
+        """Apply cooldown and multi-frame patience to prevent single-frame false triggers."""
+        if (now - self._last_trigger_time) < self.cooldown_seconds:
+            self._consecutive_hits = 0
+            return False
+
+        if score >= self.threshold:
+            self._consecutive_hits += 1
+        else:
+            self._consecutive_hits = 0
+
+        if self._consecutive_hits >= self.patience:
+            self._consecutive_hits = 0
+            self._last_trigger_time = now
+            self.model.reset()
+            return True
+        return False
+
     def pause(self) -> None:
-        """Pause wake-word detection (e.g. while Jarvis is speaking)."""
+        """Pause wake-word detection (e.g. while Jarvis is thinking or speaking)."""
         self.paused_event.set()
+        self._consecutive_hits = 0
 
     def resume(self) -> None:
         """Reset prediction state and resume wake-word detection."""
         self.model.reset()
+        self._consecutive_hits = 0
         self._last_trigger_time = time.monotonic()
         self.paused_event.clear()
 
@@ -113,22 +202,14 @@ class WakeWordListener:
     def reset_stop(self) -> None:
         """Clear stop/pause flags so the listener can be restarted."""
         self.model.reset()
+        self._consecutive_hits = 0
         self.paused_event.clear()
         self.stop_event.clear()
 
     @staticmethod
     def _play_chime() -> None:
-        """Play a gentle generated two-tone sine chime via numpy + sounddevice."""
-        sr = 24000
-        tone_len = int(sr * 0.09)
-        t = np.linspace(0.0, 0.09, tone_len, endpoint=False, dtype=np.float32)
-        env = np.sin(np.pi * np.linspace(0.0, 1.0, tone_len, dtype=np.float32))
-        tone1 = 0.14 * env * np.sin(2.0 * np.pi * 784.0 * t)
-        tone2 = 0.14 * env * np.sin(2.0 * np.pi * 1046.5 * t)
-        gap = np.zeros(int(sr * 0.025), dtype=np.float32)
-        chime = np.concatenate([tone1, gap, tone2]).astype(np.float32)
-        sd.play(chime, samplerate=sr)
-        sd.wait()
+        """Play the crisp dual-tone rising wake chime (non-blocking)."""
+        play_wake_chime(blocking=False)
 
     @staticmethod
     def _drain_queue(audio_queue: queue.Queue[np.ndarray]) -> None:
@@ -142,13 +223,25 @@ class WakeWordListener:
         self,
         audio_queue: queue.Queue[np.ndarray],
         on_audio_level: Callable[[float], None] | None = None,
+        initial_preroll: list[np.ndarray] | None = None,
+        speech_wait_seconds: float | None = None,
+        require_speech: bool = False,
     ) -> np.ndarray:
-        """Record speech using a ~400 ms pre-speech ring buffer and tuned Silero VAD cutoff."""
+        """Record speech from an already-open stream with pre-roll and tuned Silero VAD cutoff."""
         preroll: deque[np.ndarray] = deque(maxlen=PREROLL_CHUNKS)
+        if initial_preroll:
+            for item in initial_preroll:
+                preroll.append(item)
+
         recorded: list[np.ndarray] = []
         chunk_duration = CHUNK_SAMPLES / SAMPLE_RATE
         silence_seconds = 0.0
         total_seconds = 0.0
+        wait_limit = (
+            speech_wait_seconds
+            if speech_wait_seconds is not None
+            else max(3.5, self.silence_duration * 4)
+        )
         speech_detected = False
         last_level_emit = 0.0
         vad_tail = np.array([], dtype=np.float32)
@@ -182,7 +275,7 @@ class WakeWordListener:
                         silence_seconds = 0.0
                         recorded.extend(preroll)
                         preroll.clear()
-                    elif total_seconds >= max(3.5, self.silence_duration * 4):
+                    elif total_seconds >= wait_limit:
                         break
                 else:
                     recorded.append(chunk)
@@ -197,20 +290,44 @@ class WakeWordListener:
             if vad_model is not None:
                 vad_model.reset_states()
 
+        if require_speech and not speech_detected:
+            return np.array([], dtype=np.float32)
         if not recorded:
             return np.array([], dtype=np.float32)
 
         pcm_i16 = np.concatenate(recorded).reshape(-1)
         return (pcm_i16.astype(np.float32) / 32768.0).astype(np.float32)
 
-    def listen_once(
+    def capture_follow_up(
         self,
-        on_wake: Callable[[], None] | None = None,
+        audio_queue: queue.Queue[np.ndarray],
+        timeout_seconds: float | None = None,
         on_audio_level: Callable[[float], None] | None = None,
     ) -> np.ndarray | None:
-        """Listen for 'Hey Jarvis', chime, and return the spoken command audio."""
-        audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=100)
+        """Stay listening on the same live stream for a follow-up utterance."""
+        window = (
+            self.follow_up_window_seconds
+            if timeout_seconds is None
+            else max(0.0, float(timeout_seconds))
+        )
+        if window <= 0 or self.stop_event.is_set():
+            return None
 
+        # Discard stale chunks captured while Jarvis was speaking.
+        self._drain_queue(audio_queue)
+        audio = self._record_until_silence(
+            audio_queue,
+            on_audio_level=on_audio_level,
+            speech_wait_seconds=window,
+            require_speech=True,
+        )
+        if audio.size == 0:
+            return None
+        return audio
+
+    def _make_audio_stream(
+        self, audio_queue: queue.Queue[np.ndarray]
+    ) -> sd.InputStream:
         def _callback(
             indata: np.ndarray,
             _frames: int,
@@ -225,56 +342,112 @@ class WakeWordListener:
             except queue.Full:
                 pass
 
-        with sd.InputStream(
+        return sd.InputStream(
             samplerate=SAMPLE_RATE,
             channels=1,
             dtype="int16",
             blocksize=CHUNK_SAMPLES,
             callback=_callback,
-        ):
-            while not self.stop_event.is_set():
-                try:
-                    chunk = audio_queue.get(timeout=0.2)
-                except queue.Empty:
-                    continue
+        )
 
-                if self.paused_event.is_set():
-                    continue
+    def _await_wake_and_capture(
+        self,
+        audio_queue: queue.Queue[np.ndarray],
+        on_wake: Callable[[], None] | None = None,
+        on_audio_level: Callable[[float], None] | None = None,
+    ) -> np.ndarray | None:
+        """Wait for 'Hey Jarvis' on an open stream and capture one-breath audio seamlessly."""
+        trailing_preroll: deque[np.ndarray] = deque(maxlen=ONE_BREATH_PREROLL_CHUNKS)
+        while not self.stop_event.is_set():
+            try:
+                chunk = audio_queue.get(timeout=0.2)
+            except queue.Empty:
+                continue
 
-                scores = self.model.predict(chunk)
-                score = float(scores.get("hey_jarvis", 0.0))
-                now = time.monotonic()
-                if (
-                    score > self.threshold
-                    and (now - self._last_trigger_time) >= self.cooldown_seconds
-                ):
-                    self._last_trigger_time = now
-                    if on_wake is not None:
-                        on_wake()
-                    self._play_chime()
-                    self._drain_queue(audio_queue)
-                    audio = self._record_until_silence(
-                        audio_queue, on_audio_level=on_audio_level
-                    )
-                    self.model.reset()
-                    self._last_trigger_time = time.monotonic()
-                    return audio
+            if self.paused_event.is_set():
+                trailing_preroll.clear()
+                self._consecutive_hits = 0
+                continue
+
+            trailing_preroll.append(chunk)
+            scores = self.model.predict(chunk)
+            score = float(scores.get("hey_jarvis", 0.0))
+            if self._update_wake_score(score, time.monotonic()):
+                if on_wake is not None:
+                    on_wake()
+                # Non-blocking chime + hand the SAME live queue directly to STT VAD
+                # so one-breath commands ("Hey Jarvis, what time is it?") never clip.
+                self._play_chime()
+                initial_frames = list(trailing_preroll)
+                trailing_preroll.clear()
+                audio = self._record_until_silence(
+                    audio_queue,
+                    on_audio_level=on_audio_level,
+                    initial_preroll=initial_frames,
+                    require_speech=True,
+                )
+                self.model.reset()
+                self._consecutive_hits = 0
+                self._last_trigger_time = time.monotonic()
+                return audio
 
         return None
 
-    def run(
+    def listen_once(
         self,
-        on_command: Callable[[np.ndarray], None],
         on_wake: Callable[[], None] | None = None,
         on_audio_level: Callable[[float], None] | None = None,
-    ) -> None:
-        """Continuously listen for wake words and invoke `on_command` until stopped."""
-        while not self.stop_event.is_set():
-            audio = self.listen_once(
+    ) -> np.ndarray | None:
+        """Open a stream, wait for 'Hey Jarvis', chime, and return the spoken command."""
+        audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=120)
+        with self._make_audio_stream(audio_queue):
+            return self._await_wake_and_capture(
+                audio_queue,
                 on_wake=on_wake,
                 on_audio_level=on_audio_level,
             )
-            if audio is None or self.stop_event.is_set():
-                break
-            if audio.size > 0:
-                on_command(audio)
+
+    def run(
+        self,
+        on_command: Callable[[np.ndarray], Any],
+        on_wake: Callable[[], None] | None = None,
+        on_audio_level: Callable[[float], None] | None = None,
+        on_follow_up_start: Callable[[], None] | None = None,
+        on_follow_up_timeout: Callable[[], None] | None = None,
+    ) -> None:
+        """Keep a single InputStream open for wake word, one-breath STT, and follow-up turns."""
+        audio_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=120)
+        with self._make_audio_stream(audio_queue):
+            while not self.stop_event.is_set():
+                audio = self._await_wake_and_capture(
+                    audio_queue,
+                    on_wake=on_wake,
+                    on_audio_level=on_audio_level,
+                )
+                if audio is None or self.stop_event.is_set():
+                    break
+
+                # Loop seamlessly across follow-up turns while speech continues within the window.
+                while audio is not None and audio.size > 0 and not self.stop_event.is_set():
+                    turn_result = on_command(audio)
+                    # Clear any stale audio recorded while Jarvis was thinking/speaking.
+                    self._drain_queue(audio_queue)
+                    if (
+                        turn_result is False
+                        or self.follow_up_window_seconds <= 0
+                        or self.stop_event.is_set()
+                    ):
+                        break
+
+                    if on_follow_up_start is not None:
+                        on_follow_up_start()
+                    follow_audio = self.capture_follow_up(
+                        audio_queue,
+                        timeout_seconds=self.follow_up_window_seconds,
+                        on_audio_level=on_audio_level,
+                    )
+                    if follow_audio is None:
+                        if on_follow_up_timeout is not None:
+                            on_follow_up_timeout()
+                        break
+                    audio = follow_audio
